@@ -1,9 +1,13 @@
-require('dotenv').config();
 require('express-async-errors');
 
 const express = require('express');
 const cors    = require('cors');
 const { errorHandler, notFound } = require('./middleware/error');
+
+// Only load dotenv in local dev — Vercel injects env vars directly
+if (process.env.NODE_ENV !== 'production') {
+  require('dotenv').config();
+}
 
 const app = express();
 
