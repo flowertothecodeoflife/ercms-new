@@ -3,8 +3,7 @@
   "builds": [
     {
       "src": "src/index.js",
-      "use": "@vercel/node",
-      "config": { "includeFiles": ["src/**", "node_modules/.prisma/**", "node_modules/@prisma/client/**"] }
+      "use": "@vercel/node"
     }
   ],
   "rewrites": [
