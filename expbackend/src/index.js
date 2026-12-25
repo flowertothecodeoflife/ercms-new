@@ -12,14 +12,25 @@ if (process.env.NODE_ENV !== 'production') {
 const app = express();
 
 // ── CORS ────────────────────────────────────────────────────────────────────
-const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
-  .split(',').map(s => s.trim());
+// In production allow any *.vercel.app subdomain plus whatever is in FRONTEND_URL.
+// This handles Vercel preview deployments and the main frontend domain.
+const allowedOrigins = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;                                     // Postman / mobile / server-to-server
+  if (allowedOrigins.includes(origin)) return true;            // exact match from FRONTEND_URL
+  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin)) return true;  // any *.vercel.app preview
+  if (origin === 'http://localhost:5173') return true;          // local dev
+  if (origin === 'http://localhost:4000') return true;
+  return false;
+}
 
 app.use(cors({
   origin: (origin, cb) => {
-    // Allow requests with no origin (mobile, Postman, server-to-server)
-    if (!origin) return cb(null, true);
-    if (allowedOrigins.includes(origin)) return cb(null, true);
+    if (isAllowedOrigin(origin)) return cb(null, true);
     cb(new Error(`CORS: origin ${origin} not allowed`));
   },
   credentials: true,
