@@ -94,6 +94,38 @@ router.post('/register/', async (req, res) => {
     },
   });
 
+  // If the account needs admin approval, email all active admins immediately
+  if (!isActive) {
+    const admins = await prisma.user.findMany({
+      where: { role: 'admin', isActive: true },
+      select: { email: true },
+    });
+    const { sendEmail } = require('../services/email');
+    const fullName = `${first_name || ''} ${last_name || ''}`.trim() || username;
+    const roleLabel = { organizer: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor' }[role] || role;
+    for (const admin of admins) {
+      if (admin.email) {
+        await sendEmail({
+          to: admin.email,
+          subject: 'ERCMS — New account pending approval',
+          text: [
+            `A new ${roleLabel} account is waiting for your approval on ERCMS.`,
+            ``,
+            `  Name:     ${fullName}`,
+            `  Username: ${username}`,
+            `  Email:    ${email}`,
+            `  Role:     ${roleLabel}`,
+            ``,
+            `Log in as Administrator to approve or reject this account:`,
+            `${process.env.BACKEND_BASE_URL || 'https://ercms-new.vercel.app'}/admin/users`,
+            ``,
+            `— The ERCMS System`,
+          ].join('\n'),
+        });
+      }
+    }
+  }
+
   const message = isActive
     ? 'Account created successfully. You can now log in.'
     : 'Account created. Your account requires Administrator approval before you can log in. You will be notified when it is activated.';
@@ -307,13 +339,45 @@ router.patch('/users/:id/', requireAuth, async (req, res) => {
   // Notify user when their account is activated
   if (wasInactive && updated.isActive) {
     const fullName = `${updated.firstName} ${updated.lastName}`.trim() || updated.username;
+    const roleLabel = {
+      admin: 'System Administrator', organizer: 'Equb Organizer',
+      treasurer: 'Treasurer', member: 'Equb Member', auditor: 'Auditor',
+    }[updated.role] || updated.role;
+    const loginUrl = process.env.FRONTEND_URL
+      || process.env.BACKEND_BASE_URL
+      || 'https://ercms-best.vercel.app';
+
+    // In-app notification
     await sendNotification({
       recipientId:       updated.id,
       notificationType:  'account_activated',
       title:             'Your account has been activated',
-      message:           `Hello ${fullName},\n\nYour ERCMS account has been activated by an Administrator. You can now log in with your username and password.`,
+      message:           `Your ERCMS ${roleLabel} account has been activated. You can now log in.`,
       relatedObjectType: 'User',
       relatedObjectId:   updated.id,
+    });
+
+    // Rich welcome email — sent separately so the message is complete regardless
+    // of whether sendNotification's internal email step succeeds
+    const { sendEmail } = require('../services/email');
+    await sendEmail({
+      to: updated.email,
+      subject: 'ERCMS — Your account has been activated',
+      text: [
+        `Hello ${fullName},`,
+        ``,
+        `Great news! Your ERCMS account has been reviewed and activated by an Administrator.`,
+        ``,
+        `  Username: ${updated.username}`,
+        `  Role:     ${roleLabel}`,
+        ``,
+        `You can now log in at:`,
+        `${loginUrl}`,
+        ``,
+        `If you have any questions, contact your Equb administrator.`,
+        ``,
+        `— The ERCMS Team`,
+      ].join('\n'),
     });
   }
 

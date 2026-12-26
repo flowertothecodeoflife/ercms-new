@@ -1,45 +1,42 @@
 const nodemailer = require('nodemailer');
 
-let transporter = null;
-
-function getTransporter() {
-  if (transporter) return transporter;
-
+/**
+ * Email service — always creates a fresh transporter so Vercel serverless
+ * env vars are read at invocation time, not at cold-start module load.
+ */
+function createTransporter() {
   const user = process.env.EMAIL_HOST_USER || '';
   const pass = process.env.EMAIL_HOST_PASSWORD || '';
 
-  if (user && !user.startsWith('your-')) {
-    transporter = nodemailer.createTransport({
+  if (user && !user.startsWith('your-') && pass) {
+    return nodemailer.createTransport({
       host: 'smtp.gmail.com',
       port: 587,
       secure: false,
       auth: { user, pass },
     });
-  } else {
-    // Development fallback — log to console
-    transporter = {
-      sendMail: async (opts) => {
-        console.log('\n[EMAIL - CONSOLE BACKEND]');
-        console.log('To:', opts.to);
-        console.log('Subject:', opts.subject);
-        console.log('Body:', opts.text);
-        console.log('---');
-        return { messageId: 'console' };
-      },
-    };
   }
-  return transporter;
+
+  // Development / misconfigured — log to console instead of crashing
+  return {
+    sendMail: async (opts) => {
+      console.log('\n[EMAIL - CONSOLE BACKEND]');
+      console.log('To:', opts.to);
+      console.log('Subject:', opts.subject);
+      console.log('Body:', opts.text);
+      console.log('---');
+      return { messageId: 'console' };
+    },
+  };
 }
 
-async function sendEmail({ to, subject, text }) {
-  const t = getTransporter();
+async function sendEmail({ to, subject, text, html }) {
+  const transporter = createTransporter();
+  const from = process.env.DEFAULT_FROM_EMAIL
+    || process.env.EMAIL_HOST_USER
+    || 'noreply@ercms.local';
   try {
-    await t.sendMail({
-      from: process.env.DEFAULT_FROM_EMAIL || process.env.EMAIL_HOST_USER || 'noreply@ercms.local',
-      to,
-      subject,
-      text,
-    });
+    await transporter.sendMail({ from, to, subject, text, html });
   } catch (err) {
     console.error('[EMAIL ERROR]', err.message);
   }
