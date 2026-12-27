@@ -4,13 +4,20 @@
  * Layout:  [ERCMS (Tab Name) ←marquee→]  —spacer—  [🔔]  [☀/🌙]  [EN/አማ]
  *
  * Props:
- *   title  {string|undefined}  — suffix shown after "ERCMS". When undefined or
- *                                 empty the header shows "ERCMS" only (no loop).
- *                                 When provided the full string "ERCMS  (title)"
- *                                 is measured; if it overflows the available
- *                                 width it marquee-scrolls in an infinite loop.
+ *   title  {string|undefined}  — When omitted: static "ERCMS".
+ *                                When provided: "ERCMS  (title)" — marquee-
+ *                                scrolls infinitely if the string is wider
+ *                                than the available space; static otherwise.
+ *
+ * How the marquee works
+ * ─────────────────────
+ * React Native's <Text numberOfLines={1}> reports a clipped layout width,
+ * so we cannot measure the full text width inside the visible container.
+ * Instead we render a hidden off-screen copy (opacity 0, absolute, unconstrained)
+ * to get the true pixel width, then drive a looping Animated.timing that
+ * translates both the visible text and its seamless ghost copy leftward.
  */
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, Animated, Easing,
 } from 'react-native';
@@ -23,64 +30,73 @@ import { useAuth } from '../context/AuthContext';
 import { getUnreadCount } from '../lib/ercms';
 import { setAppLanguage } from '../lib/i18n';
 
-// How many pixels per second the marquee scrolls
-const MARQUEE_SPEED = 40;
-// Gap (px) between end of text and start of repeated text
-const MARQUEE_GAP   = 60;
+const SPEED = 45;    // px / second
+const GAP   = 56;    // px between end of text and start of ghost copy
 
-function MarqueeText({ text, style, containerWidth }) {
-  const anim        = useRef(new Animated.Value(0)).current;
-  const [textWidth, setTextWidth] = useState(0);
-  const loopRef     = useRef(null);
+// ─────────────────────────────────────────────────────────────────────────────
+// MarqueeText
+// ─────────────────────────────────────────────────────────────────────────────
+function MarqueeText({ text, textStyle, containerWidth }) {
+  const anim         = useRef(new Animated.Value(0)).current;
+  const animRef      = useRef(null);
+  const [fullWidth, setFullWidth] = useState(0); // measured off-screen
 
-  const totalTravel = textWidth + MARQUEE_GAP;
+  const needsScroll = fullWidth > 0 && containerWidth > 0 && fullWidth > containerWidth;
+  const travel      = fullWidth + GAP; // total px to travel per loop iteration
 
-  const startLoop = useCallback(() => {
-    if (!totalTravel || totalTravel <= 0) return;
+  // Start / restart loop whenever key params change
+  useEffect(() => {
+    if (animRef.current) { animRef.current.stop(); animRef.current = null; }
+    if (!needsScroll) { anim.setValue(0); return; }
+
     anim.setValue(0);
-    const duration = (totalTravel / MARQUEE_SPEED) * 1000;
-    loopRef.current = Animated.loop(
+    const duration = (travel / SPEED) * 1000;
+    animRef.current = Animated.loop(
       Animated.timing(anim, {
-        toValue: -totalTravel,
+        toValue: -travel,
         duration,
         easing: Easing.linear,
         useNativeDriver: true,
+        isInteraction: false,
       })
     );
-    loopRef.current.start();
-  }, [totalTravel, anim]);
+    animRef.current.start();
 
-  useEffect(() => {
-    if (loopRef.current) loopRef.current.stop();
-    if (textWidth > 0 && containerWidth > 0 && textWidth > containerWidth) {
-      startLoop();
-    } else {
-      anim.setValue(0);
-    }
-    return () => { if (loopRef.current) loopRef.current.stop(); };
-  }, [textWidth, containerWidth, startLoop, anim]);
-
-  const needsScroll = textWidth > containerWidth && containerWidth > 0;
+    return () => {
+      if (animRef.current) { animRef.current.stop(); animRef.current = null; }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsScroll, travel]);
 
   return (
     <View style={{ flex: 1, overflow: 'hidden' }}>
+      {/*
+        Off-screen probe: render the text with no width constraint so
+        onLayout reports the full natural pixel width.
+        position:absolute + opacity:0 keeps it invisible and out of flow.
+      */}
+      <Text
+        style={[textStyle, { position: 'absolute', opacity: 0, left: -9999 }]}
+        numberOfLines={1}
+        onLayout={e => setFullWidth(e.nativeEvent.layout.width)}
+      >
+        {text}
+      </Text>
+
+      {/* Visible scrolling row */}
       <Animated.View
         style={{
           flexDirection: 'row',
-          transform: [{ translateX: needsScroll ? anim : 0 }],
+          transform: [{ translateX: anim }],
+          // Make the row wide enough to hold text + gap + ghost without wrapping
+          width: needsScroll ? fullWidth * 2 + GAP : containerWidth,
         }}
       >
-        {/* Primary text — always measured */}
-        <Text
-          style={style}
-          numberOfLines={1}
-          onLayout={e => setTextWidth(e.nativeEvent.layout.width)}
-        >
+        <Text style={textStyle} numberOfLines={1}>
           {text}
         </Text>
-        {/* Ghost copy shown only when scrolling so it appears seamless */}
         {needsScroll && (
-          <Text style={[style, { marginLeft: MARQUEE_GAP }]} numberOfLines={1}>
+          <Text style={[textStyle, { marginLeft: GAP }]} numberOfLines={1}>
             {text}
           </Text>
         )}
@@ -89,16 +105,20 @@ function MarqueeText({ text, style, containerWidth }) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// AppHeader
+// ─────────────────────────────────────────────────────────────────────────────
 export default function AppHeader({ title }) {
-  const { top }    = useSafeAreaInsets();
-  const theme      = useTheme();
-  const { user }   = useAuth();
-  const { i18n }   = useTranslation();
-  const s          = makeStyles(theme, top);
+  const { top }  = useSafeAreaInsets();
+  const theme    = useTheme();
+  const { user } = useAuth();
+  const { i18n } = useTranslation();
+  const s        = makeStyles(theme, top);
 
-  const [unread, setUnread]           = useState(0);
-  const [containerW, setContainerW]   = useState(0);
+  const [unread, setUnread]       = useState(0);
+  const [containerW, setContainerW] = useState(0);
 
+  // Poll unread notification count every 60 s
   useEffect(() => {
     if (!user) return;
     const fetch = () => getUnreadCount().then(c => setUnread(c)).catch(() => {});
@@ -111,28 +131,28 @@ export default function AppHeader({ title }) {
   const toggleLang  = () => setAppLanguage(i18n.language === 'am' ? 'en' : 'am');
   const goNotifs    = () => router.push('/(tabs)/notifications');
 
-  // Build the display string
   const displayText = title ? `ERCMS  (${title})` : 'ERCMS';
 
   return (
     <View style={s.bar}>
-      {/* Title / marquee — takes all remaining horizontal space */}
+      {/* Title area — flex:1 gives the marquee all leftover space */}
       <View
         style={s.titleWrap}
         onLayout={e => setContainerW(e.nativeEvent.layout.width)}
       >
+        {/* Don't render until we know the container width */}
         {containerW > 0 && (
           <MarqueeText
             text={displayText}
             containerWidth={containerW}
-            style={s.brand}
+            textStyle={s.brand}
           />
         )}
       </View>
 
-      {/* Action icons */}
+      {/* Right-hand icons — flexShrink:0 so they never get squeezed */}
       <View style={s.actions}>
-        {/* Notification bell */}
+        {/* Notification bell with live badge */}
         <Pressable onPress={goNotifs} style={s.iconBtn} hitSlop={8}>
           <Ionicons
             name={unread > 0 ? 'notifications' : 'notifications-outline'}
@@ -164,6 +184,9 @@ export default function AppHeader({ title }) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Styles
+// ─────────────────────────────────────────────────────────────────────────────
 function makeStyles(theme, top) {
   return StyleSheet.create({
     bar: {
@@ -178,14 +201,15 @@ function makeStyles(theme, top) {
     },
     titleWrap: {
       flex: 1,
-      marginRight: 8,
       overflow: 'hidden',
+      marginRight: 10,
     },
     brand: {
       color: theme.primary,
       fontSize: 18,
       fontWeight: '900',
       letterSpacing: 1.5,
+      // No width constraint here — the Animated.View above controls width
     },
     actions: {
       flexDirection: 'row',
@@ -193,7 +217,7 @@ function makeStyles(theme, top) {
       gap: 4,
       flexShrink: 0,
     },
-    iconBtn:   { padding: 7, borderRadius: 10 },
+    iconBtn: { padding: 7, borderRadius: 10 },
     badge: {
       position: 'absolute',
       top: 2,
