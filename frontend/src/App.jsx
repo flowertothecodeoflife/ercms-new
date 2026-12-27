@@ -66,7 +66,7 @@ import SiteContentPage     from './pages/admin/SiteContentPage';
 
 const STAFF_ROLES    = ['admin', 'organizer', 'treasurer', 'auditor'];
 const ORG_ROLES      = ['admin', 'organizer'];
-const FINANCE_ROLES  = ['admin', 'organizer', 'treasurer'];
+const TREASURER_ROLES = ['admin', 'treasurer'];
 const AUDIT_ROLES    = ['admin', 'auditor'];
 const ADMIN_ONLY     = ['admin'];
 const MEMBER_ONLY    = ['member'];
@@ -93,7 +93,7 @@ export default function App() {
           <Route path="/profile"       element={<ProfilePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
 
-          {/* Organizer / Admin */}
+          {/* Organizer / Admin — Equb management */}
           <Route element={<PrivateRoute allowedRoles={ORG_ROLES} />}>
             <Route path="/equbs"        element={<EqubsPage />} />
             <Route path="/equbs/new"    element={<EqubsPage />} />
@@ -101,25 +101,21 @@ export default function App() {
             <Route path="/meetings"     element={<MeetingsPage />} />
             <Route path="/meetings/new" element={<MeetingsPage />} />
             <Route path="/rotations"    element={<RotationsPage />} />
+            <Route path="/withdrawals"  element={<WithdrawalsPage />} />
           </Route>
 
-          {/* Treasurer / Organizer / Admin */}
-          <Route element={<PrivateRoute allowedRoles={FINANCE_ROLES} />}>
+          {/* Treasurer / Admin — Finance only */}
+          <Route element={<PrivateRoute allowedRoles={TREASURER_ROLES} />}>
             <Route path="/contributions"     element={<ContributionsPage />} />
             <Route path="/contributions/new" element={<ContributionsPage />} />
             <Route path="/payouts"           element={<PayoutsPage />} />
             <Route path="/payouts/new"       element={<PayoutsPage />} />
-            <Route path="/withdrawals"       element={<WithdrawalsPage />} />
           </Route>
 
-          {/* Reports: Treasurer + Admin + Organizer + Auditor */}
-          <Route element={<PrivateRoute allowedRoles={[...FINANCE_ROLES, 'auditor']} />}>
-            <Route path="/reports" element={<ReportsPage />} />
-          </Route>
-
-          {/* Audit Log: Admin + Auditor */}
+          {/* Reports: Admin + Auditor only */}
           <Route element={<PrivateRoute allowedRoles={AUDIT_ROLES} />}>
-            <Route path="/audit-log" element={<AuditLogPage />} />
+            <Route path="/reports"    element={<ReportsPage />} />
+            <Route path="/audit-log"  element={<AuditLogPage />} />
           </Route>
 
           {/* Admin only */}
