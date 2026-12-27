@@ -46,13 +46,13 @@ function verifyWebhookSignature(payloadBytes, signatureHeader) {
 
 async function initiateTransfer({ amount, currency = 'ETB', accountName, accountNumber, bankCode, reference, description = 'Equb Payout' }) {
   const res = await axios.post(`${CHAPA_BASE}/transfers`, {
-    amount: String(amount),
+    account_name:   accountName,    // Chapa requires account_name (not beneficiary_name)
+    account_number: accountNumber,
+    bank_code:      bankCode,
+    amount:         String(amount),
     currency,
-    beneficiary_name: accountName,
-    account_number:   accountNumber,
-    bank_code:        bankCode,
     reference,
-    description,
+    // description is not a standard Chapa transfer field — omit to avoid 400
   }, { headers: headers(), timeout: 30000 });
   return res.data;
 }
