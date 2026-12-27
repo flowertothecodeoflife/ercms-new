@@ -71,9 +71,14 @@ export default function LoginScreen() {
             : <Text style={s.buttonText}>{t('auth.signIn')}</Text>}
         </Pressable>
 
-        {/* Register + forgot-password entries land in Phase 1 */}
+        {/* Register + forgot-password entries */}
         <Text style={s.hint}>{t('auth.noAccount')} </Text>
-        <Link href="/(tabs)" style={s.link}>{t('auth.signInLink')}</Link>
+        <Link href="/(auth)/register" style={s.link}>{t('auth.registerHere')}</Link>
+        <Pressable onPress={() => router.push('/(auth)/forgot')} style={{ marginTop: 10 }}>
+          <Text style={{ color: theme.textMuted, textAlign: 'center', fontSize: 12, textDecorationLine: 'underline' }}>
+            {t('auth.forgotPassword')}
+          </Text>
+        </Pressable>
       </View>
     </KeyboardAvoidingView>
   );
