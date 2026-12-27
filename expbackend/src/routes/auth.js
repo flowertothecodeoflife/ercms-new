@@ -27,6 +27,17 @@ const { generateOtp } = require('../utils/refs');
 
 const ROLES_REQUIRING_APPROVAL = ['organizer', 'treasurer', 'auditor'];
 
+/** Password strength rules — same regex used on frontend for consistency. */
+function validatePasswordStrength(password) {
+  const errors = [];
+  if (!password || password.length < 8)        errors.push('at least 8 characters');
+  if (!/[A-Z]/.test(password))                 errors.push('at least one uppercase letter (A-Z)');
+  if (!/[a-z]/.test(password))                 errors.push('at least one lowercase letter (a-z)');
+  if (!/[0-9]/.test(password))                 errors.push('at least one number (0-9)');
+  if (!/[^A-Za-z0-9]/.test(password))          errors.push('at least one special character (!@#$%^&*…)');
+  return errors;
+}
+
 function maskEmail(email) {
   if (!email || !email.includes('@')) return '***';
   const [local, domain] = email.split('@');
@@ -66,8 +77,11 @@ router.post('/register/', async (req, res) => {
   if (role === 'admin') {
     return res.status(400).json({ detail: 'Administrator accounts cannot be created through public registration.' });
   }
-  if (password.length < 8) {
-    return res.status(400).json({ password: 'Password must be at least 8 characters.' });
+
+  // Strong password enforcement
+  const pwErrors = validatePasswordStrength(password);
+  if (pwErrors.length > 0) {
+    return res.status(400).json({ password: [`Password must contain: ${pwErrors.join(', ')}.`] });
   }
 
   const existing = await prisma.user.findFirst({
@@ -195,8 +209,11 @@ router.post('/change-password/', requireAuth, async (req, res) => {
   if (new_password !== new_password_confirm) {
     return res.status(400).json({ new_password_confirm: 'New passwords do not match.' });
   }
-  if (new_password.length < 8) {
-    return res.status(400).json({ new_password: 'Password must be at least 8 characters.' });
+
+  // Strong password enforcement
+  const pwErrors = validatePasswordStrength(new_password);
+  if (pwErrors.length > 0) {
+    return res.status(400).json({ new_password: [`Password must contain: ${pwErrors.join(', ')}.`] });
   }
   const valid = await bcrypt.compare(old_password, req.user.password);
   if (!valid) {
@@ -279,8 +296,11 @@ router.post('/reset-password/', async (req, res) => {
   if (new_password !== new_password_confirm) {
     return res.status(400).json({ new_password_confirm: 'Passwords do not match.' });
   }
-  if (new_password.length < 8) {
-    return res.status(400).json({ new_password: 'Password must be at least 8 characters.' });
+
+  // Strong password enforcement
+  const pwErrors = validatePasswordStrength(new_password);
+  if (pwErrors.length > 0) {
+    return res.status(400).json({ new_password: [`Password must contain: ${pwErrors.join(', ')}.`] });
   }
 
   const tokenObj = await prisma.passwordResetToken.findUnique({

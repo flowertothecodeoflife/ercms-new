@@ -20,6 +20,8 @@ import { register } from '../api/authApi';
 import LogoDisplay from '../components/common/LogoDisplay';
 import ThemeToggle from '../components/common/ThemeToggle';
 import LanguageSwitcher from '../components/common/LanguageSwitcher';
+import PasswordStrengthMeter from '../components/common/PasswordStrengthMeter';
+import { getPasswordErrors } from '../utils/passwordStrength';
 import daymodepic from '../imgs/daymodepic.jpg';
 import nightmodepic from '../imgs/nightmodepic.jpg';
 import '../styles/homepage.css';
@@ -302,6 +304,11 @@ function ForgotPasswordModal({ onClose, onBackToLogin, isLight }) {
   const handleResetPassword = async (e) => {
     e.preventDefault();
     if (newPass !== confirmPass) { setError(t('auth.passwordsNoMatch')); return; }
+    const pwErrors = getPasswordErrors(newPass);
+    if (pwErrors.length > 0) {
+      setError(`Password must contain: ${pwErrors.join(', ')}.`);
+      return;
+    }
     setLoading(true); clearErr();
     try {
       const { resetPassword } = await import('../api/authApi');
@@ -404,7 +411,7 @@ function ForgotPasswordModal({ onClose, onBackToLogin, isLight }) {
                   <input name="new_password" type={showPass ? 'text' : 'password'}
                     autoFocus autoComplete="new-password"
                     value={newPass} onChange={e => { setNewPass(e.target.value); clearErr(); }}
-                    placeholder={t('auth.newPasswordPlaceholder')} disabled={loading} required />
+                    placeholder="8+ chars, A-Z, a-z, 0-9, !@#$" disabled={loading} required />
                   <button type="button" className="btn btn-outline-secondary"
                     onClick={() => setShowPass(s => !s)} tabIndex={-1}
                     style={{ borderColor: isLight ? 'rgba(20,20,40,0.35)' : 'rgba(255,255,255,0.18)' }}>
@@ -412,6 +419,7 @@ function ForgotPasswordModal({ onClose, onBackToLogin, isLight }) {
                   </button>
                 </div>
               </div>
+              <PasswordStrengthMeter password={newPass} />
               <div className="hp-field">
                 <label>{t('auth.confirmNewPassword')}</label>
                 <input name="confirm" type={showPass ? 'text' : 'password'}
@@ -465,6 +473,12 @@ function RegisterModal({ onClose, onSwitchToLogin, isLight }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (form.password !== form.password_confirm) { setError('Passwords do not match.'); return; }
+    // Client-side strong password check
+    const pwErrors = getPasswordErrors(form.password);
+    if (pwErrors.length > 0) {
+      setError(`Password must contain: ${pwErrors.join(', ')}.`);
+      return;
+    }
     setLoading(true); setError(null);
     try {
       const result = await register(form);
@@ -576,13 +590,16 @@ function RegisterModal({ onClose, onSwitchToLogin, isLight }) {
             )}
           </div>
 
+          <PasswordStrengthMeter password={form.password} />
+
           <div className="row g-2">
             <div className="col-6">
               <div className="hp-field">
                 <label>Password <span style={{ color: '#dc3545' }}>*</span></label>
                 <input name="password" type={showPassword ? 'text' : 'password'} required
                   autoComplete="new-password"
-                  value={form.password} onChange={handleChange} disabled={loading} placeholder="Min 8 chars" />
+                  value={form.password} onChange={handleChange} disabled={loading}
+                  placeholder="8+ chars, A-Z, a-z, 0-9, !@#$" />
               </div>
             </div>
             <div className="col-6">

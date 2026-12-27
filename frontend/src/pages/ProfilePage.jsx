@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import { updateProfile, changePassword } from '../api/authApi';
 import ErrorMessage from '../components/common/ErrorMessage';
+import PasswordStrengthMeter from '../components/common/PasswordStrengthMeter';
+import { getPasswordErrors } from '../utils/passwordStrength';
 
 export default function ProfilePage() {
   const { user, refreshUser } = useAuth();
@@ -27,6 +29,11 @@ export default function ProfilePage() {
   const handlePwSubmit = async (e) => {
     e.preventDefault();
     if (pwForm.new_password !== pwForm.new_password_confirm) { setPwError(t('auth.passwordsNoMatch')); return; }
+    const pwErrors = getPasswordErrors(pwForm.new_password);
+    if (pwErrors.length > 0) {
+      setPwError(`Password must contain: ${pwErrors.join(', ')}.`);
+      return;
+    }
     setPwSaving(true); setPwError(null);
     try { await changePassword(pwForm); setPwSuccess(true); setPwForm({ old_password: '', new_password: '', new_password_confirm: '' }); }
     catch (err) { setPwError(err?.response?.data ?? t('common.error')); }
@@ -79,7 +86,8 @@ export default function ProfilePage() {
               <form onSubmit={handlePwSubmit}>
                 <div className="mb-3"><label className="form-label fw-semibold">{t('profile.currentPassword')}</label><input name="old_password" type="password" className="form-control" value={pwForm.old_password} onChange={set(setPwForm)} disabled={pwSaving} required autoComplete="current-password" /></div>
                 <div className="mb-3"><label className="form-label fw-semibold">{t('profile.newPassword')}</label><input name="new_password" type="password" className="form-control" value={pwForm.new_password} onChange={set(setPwForm)} disabled={pwSaving} required autoComplete="new-password" /></div>
-                <div className="mb-4"><label className="form-label fw-semibold">{t('profile.confirmNewPassword')}</label><input name="new_password_confirm" type="password" className="form-control" value={pwForm.new_password_confirm} onChange={set(setPwForm)} disabled={pwSaving} required autoComplete="new-password" /></div>
+                <PasswordStrengthMeter password={pwForm.new_password} />
+                <div className="mb-4 mt-2"><label className="form-label fw-semibold">{t('profile.confirmNewPassword')}</label><input name="new_password_confirm" type="password" className="form-control" value={pwForm.new_password_confirm} onChange={set(setPwForm)} disabled={pwSaving} required autoComplete="new-password" /></div>
                 <button type="submit" className="btn btn-outline-danger" disabled={pwSaving}>
                   {pwSaving ? <><span className="spinner-border spinner-border-sm me-2" />{t('profile.changing')}</> : t('profile.changeBtn')}
                 </button>
