@@ -10,6 +10,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import en from '../locales/en.json';
 import am from '../locales/am.json';
 
+// Polyfill Intl.PluralRules for Hermes/JSC engines that lack it.
+// Must run before i18n.init() so the plural resolver doesn't crash.
+if (typeof Intl === 'undefined' || typeof Intl.PluralRules === 'undefined') {
+  require('@formatjs/intl-pluralrules/polyfill-force');
+}
+
 const LANG_KEY = 'ercms_lang';
 
 export async function initI18n() {

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, Pressable, ActivityIndicator,
-  ScrollView, KeyboardAvoidingView, Platform, StyleSheet, Picker,
+  ScrollView, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
+import { Picker } from '@react-native-picker/picker';
 import { Link, router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../src/lib/theme';
