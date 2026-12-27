@@ -1,17 +1,17 @@
-/**
- * Payment gateway routes — mirrors Django payments/views.py exactly
+﻿/**
+ * Payment gateway routes â€” mirrors Django payments/views.py exactly
  *
  * Chapa contributions:
- *   POST /api/payments/chapa/initiate/   — member initiates Chapa checkout
- *   POST /api/payments/chapa/webhook/    — Chapa webhook (public)
+ *   POST /api/payments/chapa/initiate/   â€” member initiates Chapa checkout
+ *   POST /api/payments/chapa/webhook/    â€” Chapa webhook (public)
  *
  * Chapa payouts:
- *   POST /api/payments/chapa/payout/     — treasurer triggers Chapa transfer
- *   GET  /api/payments/chapa/banks/      — list banks
+ *   POST /api/payments/chapa/payout/     â€” treasurer triggers Chapa transfer
+ *   GET  /api/payments/chapa/banks/      â€” list banks
  *
  * M-Pesa contributions:
- *   POST /api/payments/mpesa/stk-push/   — member initiates STK Push
- *   POST /api/payments/mpesa/callback/   — Daraja callback (public)
+ *   POST /api/payments/mpesa/stk-push/   â€” member initiates STK Push
+ *   POST /api/payments/mpesa/callback/   â€” Daraja callback (public)
  */
 const router = require('express').Router();
 const prisma  = require('../prisma');
@@ -25,8 +25,7 @@ const { v4: uuidv4 } = require('uuid');
 
 function backendBase()  { return process.env.BACKEND_BASE_URL || 'http://localhost:4000'; }
 function frontendBase() {
-  const b = backendBase();
-  return b.replace(':4000', ':5173').replace(':8000', ':5173');
+  return (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
 }
 
 async function autoVerifyContribution(prisma, paymentId, contrib, gatewayNote) {
@@ -51,9 +50,9 @@ async function autoVerifyContribution(prisma, paymentId, contrib, gatewayNote) {
   await writeAuditLog({ actor: null, action: 'payment_verified', modelName: 'Contribution', objectId: contrib.id, details: { note: gatewayNote } });
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-// CHAPA — CONTRIBUTION
-// ════════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// CHAPA â€” CONTRIBUTION
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 // POST /chapa/initiate/
 router.post('/chapa/initiate/', requireAuth, async (req, res) => {
@@ -99,7 +98,7 @@ router.post('/chapa/initiate/', requireAuth, async (req, res) => {
       txRef,
       callbackUrl,
       returnUrl,
-      description: `Equb contribution — ${contrib.equb?.name} [${contrib.periodLabel}]`,
+      description: `Equb contribution â€” ${contrib.equb?.name} [${contrib.periodLabel}]`,
     });
     const checkoutUrl = chapaResp?.data?.checkout_url || '';
     res.json({ checkout_url: checkoutUrl, tx_ref: txRef, payment_id: payment.id });
@@ -109,7 +108,7 @@ router.post('/chapa/initiate/', requireAuth, async (req, res) => {
   }
 });
 
-// POST /chapa/webhook/ (public — no auth)
+// POST /chapa/webhook/ (public â€” no auth)
 router.post('/chapa/webhook/', async (req, res) => {
   const rawBody = JSON.stringify(req.body);
   const sig     = req.headers['chapa-signature'] || req.headers['x-chapa-signature'] || '';
@@ -183,7 +182,7 @@ router.post('/chapa/payout/', requireAuth, async (req, res) => {
       accountNumber: account_number,
       bankCode:      bank_code,
       reference,
-      description:   `Equb payout — ${payout.equb?.name}`,
+      description:   `Equb payout â€” ${payout.equb?.name}`,
     });
 
     await prisma.payout.update({ where: { id: payout.id }, data: { gatewayReference: reference } });
@@ -194,9 +193,9 @@ router.post('/chapa/payout/', requireAuth, async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════════
-// M-PESA — STK PUSH
-// ════════════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// M-PESA â€” STK PUSH
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 // POST /mpesa/stk-push/
 router.post('/mpesa/stk-push/', requireAuth, async (req, res) => {
@@ -249,7 +248,7 @@ router.post('/mpesa/stk-push/', requireAuth, async (req, res) => {
   }
 });
 
-// POST /mpesa/callback/ (public — no auth)
+// POST /mpesa/callback/ (public â€” no auth)
 router.post('/mpesa/callback/', async (req, res) => {
   const body = req.body || {};
   let callback;
@@ -291,3 +290,4 @@ router.post('/mpesa/callback/', async (req, res) => {
 });
 
 module.exports = router;
+
