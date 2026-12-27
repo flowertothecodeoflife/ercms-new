@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
 import { useFetch } from '../../hooks/useFetch';
 import {
-  listSchedules, getSchedule, createSchedule, updateSchedule,
+  listSchedules, getSchedule, createSchedule, updateSchedule, updateScheduleStatus,
   addEntry, updateEntry, deleteEntry,
 } from '../../api/rotationsApi';
 import { listEqubs } from '../../api/equbsApi';
@@ -192,7 +192,8 @@ function ScheduleDetail({ schedule, onBack, onRefreshList }) {
   const [statusSaving, setStatusSaving] = useState(false);
 
   const canEdit = user?.role === 'admin' ||
-    (user?.role === 'organizer' && detail.created_by === user?.id);
+    (user?.role === 'organizer' &&
+      (detail.created_by === user?.id || detail.created_by === String(user?.id)));
 
   const refresh = async () => {
     setLoading(true);
@@ -203,11 +204,15 @@ function ScheduleDetail({ schedule, onBack, onRefreshList }) {
     setStatusSaving(true);
     setActionError(null);
     try {
-      const updated = await updateSchedule(detail.id, { status: newStatus });
+      const updated = await updateScheduleStatus(detail.id, newStatus);
       setDetail(updated);
       onRefreshList();
     } catch (err) {
-      setActionError(err?.response?.data?.status?.[0] || 'Failed to update status.');
+      setActionError(
+        err?.response?.data?.detail ||
+        err?.response?.data?.status?.[0] ||
+        `Failed to update status to "${newStatus}".`
+      );
     } finally {
       setStatusSaving(false);
     }

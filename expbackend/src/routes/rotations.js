@@ -145,13 +145,16 @@ router.patch('/:id/status/', requireAuth, async (req, res) => {
   if (!['admin', 'organizer'].includes(req.user.role)) return res.status(403).json({ detail: 'Permission denied.' });
   const s = await prisma.rotationSchedule.findUnique({ where: { id: Number(req.params.id) } });
   if (!s) return res.status(404).json({ detail: 'Not found.' });
+  if (!(await canManageSchedule(req.user, s.id))) {
+    return res.status(403).json({ detail: 'You can only manage schedules for your own Equbs.' });
+  }
   const { status } = req.body;
   const VALID = ['draft', 'active', 'completed', 'cancelled'];
-  if (!VALID.includes(status)) return res.status(400).json({ detail: `Invalid status.` });
+  if (!VALID.includes(status)) return res.status(400).json({ detail: `Invalid status. Choose: ${VALID.join(', ')}` });
   const updated = await prisma.rotationSchedule.update({
     where: { id: s.id },
     data: { status },
-    include: { equb: true, entries: { include: ENTRY_INCLUDE } },
+    include: { equb: true, entries: { include: ENTRY_INCLUDE, orderBy: { position: 'asc' } } },
   });
   res.json(fmtSchedule(updated));
 });
