@@ -72,7 +72,7 @@ export default function NotificationsTab() {
 
   return (
     <View style={s.screen}>
-      <AppHeader />
+      <AppHeader title="Notifications" />
       <View style={s.toolbar}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Pressable onPress={() => setUnreadOnly(p => !p)} style={[s.chip, unreadOnly && s.chipActive]}>

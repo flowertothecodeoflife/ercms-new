@@ -1,75 +1,84 @@
 /**
- * Role-aware tab layout.
+ * Role-aware 5-tab layout.
  *
- * Tab sets per role:
- *   admin:     index | administration | finance    | reports       | account
- *   organizer: index | equbs           | withdrawals| notifications | account
- *   treasurer: index | contributions   | payouts    | notifications | account
- *   member:    index | equbs           | pay        | notifications | account
- *   auditor:   index | reports         | audit-log  | notifications | account
+ * Bottom tab bar respects Android navigation bar via useSafeAreaInsets().
+ * Tabs not belonging to the current role are hidden with href:null so the
+ * screen file still exists (expo-router requires all named files) but the
+ * tab icon is invisible and the route is inaccessible.
  *
- * All five screen files must exist. Expo Router hides tabs via
- * `href: null` — the file still mounts but its tab icon is invisible.
+ * Tab sets:
+ *   admin:     index | admin-administration | admin-equb-mgmt | admin-finance-reports | account
+ *   organizer: index | organizer-equb-mgmt  | organizer-rw    | notifications         | account
+ *   treasurer: index | contributions        | payouts         | notifications         | account
+ *   member:    index | member-my-equb       | member-rotation | notifications         | account
+ *   auditor:   index | reports              | audit-log       | notifications         | account
  */
 import React from 'react';
-import { View } from 'react-native';
+import { View, Platform } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../src/lib/theme';
 import { useAuth } from '../../src/context/AuthContext';
 
-// ── small helper so we don't repeat the null-href pattern ─────────────────────
-function hidden() {
-  return { href: null, tabBarItemStyle: { display: 'none' } };
-}
+// ── helpers ───────────────────────────────────────────────────────────────────
 
-function tab(title, iconName, iconActive) {
-  return ({ color, size, focused }) => (
-    <Ionicons
-      name={focused ? (iconActive || iconName) : iconName}
-      size={size ?? 24}
-      color={color}
-    />
-  );
-}
+/** Hide a tab completely — it still exists for routing but has no icon */
+const hidden = () => ({
+  href: null,
+  tabBarItemStyle: { display: 'none', width: 0 },
+});
 
-export default function TabsLayout() {
-  const theme = useTheme();
-  const { user } = useAuth();
-  const role = user?.role || 'member';
-
-  // Visibility maps — true = show, false = hide
-  const show = {
-    // 2nd tab slot
-    equbs:          ['member', 'organizer'].includes(role),
-    administration: role === 'admin',
-    reports:        ['admin', 'auditor'].includes(role),
-
-    // 3rd tab slot
-    pay:            role === 'member',
-    withdrawals:    role === 'organizer',
-    finance:        role === 'admin',
-    contributions:  role === 'treasurer',
-    auditLog:       role === 'auditor',
-
-    // 4th tab slot
-    notifications:  ['organizer', 'treasurer', 'member', 'auditor'].includes(role),
-    payouts:        role === 'treasurer',
+/**
+ * Build tab icon options with matched active/inactive icon names.
+ * iconName: Ionicons base name without "-outline" suffix.
+ */
+function iconOpts(label, iconName) {
+  return {
+    title: label,
+    tabBarIcon: ({ color, size, focused }) => (
+      <Ionicons
+        name={focused ? iconName : `${iconName}-outline`}
+        size={size ?? 24}
+        color={color}
+      />
+    ),
   };
+}
+
+// ── Layout ────────────────────────────────────────────────────────────────────
+export default function TabsLayout() {
+  const theme   = useTheme();
+  const { user } = useAuth();
+  const insets  = useSafeAreaInsets();
+  const role    = user?.role ?? 'member';
+
+  const is = {
+    admin:     role === 'admin',
+    organizer: role === 'organizer',
+    treasurer: role === 'treasurer',
+    member:    role === 'member',
+    auditor:   role === 'auditor',
+  };
+
+  // Extra bottom padding so tab bar never overlaps gesture bar / nav buttons
+  const tabBarHeight = 56;
+  const bottomPad    = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0);
 
   const screenOpts = {
     headerShown: false,
-    tabBarActiveTintColor: theme.primary,
+    tabBarActiveTintColor:   theme.primary,
     tabBarInactiveTintColor: theme.tabInactive,
+    tabBarShowLabel: true,
+    tabBarLabelStyle: { fontSize: 10, fontWeight: '700', marginBottom: 2 },
     tabBarStyle: {
       backgroundColor: theme.card,
-      borderTopColor: theme.border,
-      borderTopWidth: 1,
-      height: 60,
-      paddingBottom: 8,
+      borderTopColor:  theme.border,
+      borderTopWidth:  1,
+      height: tabBarHeight + bottomPad,
+      paddingBottom: bottomPad,
+      paddingTop: 4,
     },
-    tabBarShowLabel: true,
-    tabBarLabelStyle: { fontSize: 10, fontWeight: '700' },
   };
 
   return (
@@ -78,99 +87,100 @@ export default function TabsLayout() {
       {/* ── SLOT 1 — Dashboard (all roles) ──────────────────────────── */}
       <Tabs.Screen
         name="index"
-        options={{
-          title: 'Dashboard',
-          tabBarIcon: tab('home-outline', 'home-outline', 'home'),
-        }}
+        options={iconOpts('Dashboard', 'speedometer')}
       />
 
-      {/* ── SLOT 2 ─────────────────────────────────────────────────── */}
+      {/* ── SLOT 2 ──────────────────────────────────────────────────── */}
       <Tabs.Screen
-        name="equbs"
-        options={show.equbs ? {
-          title: role === 'organizer' ? 'Equb Mgmt' : 'My Equbs',
-          tabBarIcon: tab('grid-outline', 'grid-outline', 'grid'),
-        } : hidden()}
+        name="admin-administration"
+        options={is.admin
+          ? iconOpts('Administration', 'settings')
+          : hidden()}
       />
       <Tabs.Screen
-        name="administration"
-        options={show.administration ? {
-          title: 'Admin',
-          tabBarIcon: tab('settings-outline', 'settings-outline', 'settings'),
-        } : hidden()}
-      />
-      <Tabs.Screen
-        name="reports"
-        options={show.reports ? {
-          title: 'Reports',
-          tabBarIcon: tab('bar-chart-outline', 'bar-chart-outline', 'bar-chart'),
-        } : hidden()}
-      />
-
-      {/* ── SLOT 3 ─────────────────────────────────────────────────── */}
-      <Tabs.Screen
-        name="pay"
-        options={show.pay ? {
-          title: 'Pay',
-          tabBarIcon: tab('card-outline', 'card-outline', 'card'),
-        } : hidden()}
-      />
-      <Tabs.Screen
-        name="withdrawals"
-        options={show.withdrawals ? {
-          title: 'Withdrawals',
-          tabBarIcon: tab('cash-outline', 'cash-outline', 'cash'),
-        } : hidden()}
-      />
-      <Tabs.Screen
-        name="finance"
-        options={show.finance ? {
-          title: 'Finance',
-          tabBarIcon: tab('wallet-outline', 'wallet-outline', 'wallet'),
-        } : hidden()}
+        name="organizer-equb-mgmt"
+        options={is.organizer
+          ? iconOpts('Equb Mgmt', 'albums')
+          : hidden()}
       />
       <Tabs.Screen
         name="contributions"
-        options={show.contributions ? {
-          title: 'Contribute',
-          tabBarIcon: tab('arrow-up-circle-outline', 'arrow-up-circle-outline', 'arrow-up-circle'),
-        } : hidden()}
+        options={is.treasurer
+          ? iconOpts('Contributions', 'arrow-up-circle')
+          : hidden()}
       />
       <Tabs.Screen
-        name="audit-log"
-        options={show.auditLog ? {
-          title: 'Audit Log',
-          tabBarIcon: tab('document-text-outline', 'document-text-outline', 'document-text'),
-        } : hidden()}
+        name="member-my-equb"
+        options={is.member
+          ? iconOpts('My Equb', 'wallet')
+          : hidden()}
+      />
+      <Tabs.Screen
+        name="reports"
+        options={is.auditor
+          ? iconOpts('Reports', 'bar-chart')
+          : hidden()}
       />
 
-      {/* ── SLOT 4 ─────────────────────────────────────────────────── */}
+      {/* ── SLOT 3 ──────────────────────────────────────────────────── */}
       <Tabs.Screen
-        name="notifications"
-        options={show.notifications ? {
-          title: 'Alerts',
-          tabBarIcon: tab('notifications-outline', 'notifications-outline', 'notifications'),
-        } : hidden()}
+        name="admin-equb-mgmt"
+        options={is.admin
+          ? iconOpts('Equb Mgmt', 'albums')
+          : hidden()}
+      />
+      <Tabs.Screen
+        name="organizer-rw"
+        options={is.organizer
+          ? iconOpts('Rot & WD', 'git-compare')
+          : hidden()}
       />
       <Tabs.Screen
         name="payouts"
-        options={show.payouts ? {
-          title: 'Payouts',
-          tabBarIcon: tab('arrow-down-circle-outline', 'arrow-down-circle-outline', 'arrow-down-circle'),
-        } : hidden()}
+        options={is.treasurer
+          ? iconOpts('Payouts', 'arrow-down-circle')
+          : hidden()}
+      />
+      <Tabs.Screen
+        name="member-rotation"
+        options={is.member
+          ? iconOpts('Rotation', 'repeat')
+          : hidden()}
+      />
+      <Tabs.Screen
+        name="audit-log"
+        options={is.auditor
+          ? iconOpts('Audit Log', 'shield-checkmark')
+          : hidden()}
+      />
+
+      {/* ── SLOT 4 ──────────────────────────────────────────────────── */}
+      <Tabs.Screen
+        name="admin-finance-reports"
+        options={is.admin
+          ? iconOpts('Finance', 'bar-chart')
+          : hidden()}
+      />
+      <Tabs.Screen
+        name="notifications"
+        options={!is.admin
+          ? iconOpts('Alerts', 'notifications')
+          : hidden()}
       />
 
       {/* ── SLOT 5 — Account (all roles) ────────────────────────────── */}
       <Tabs.Screen
         name="account"
-        options={{
-          title: 'Account',
-          tabBarIcon: tab('person-circle-outline', 'person-circle-outline', 'person-circle'),
-        }}
+        options={iconOpts('Account', 'person-circle')}
       />
 
-      {/* profile is the old name — keep the file but hide the tab */}
-      <Tabs.Screen name="profile" options={hidden()} />
+      {/* ── Legacy files kept but hidden ────────────────────────────── */}
+      <Tabs.Screen name="profile"  options={hidden()} />
+      <Tabs.Screen name="equbs"    options={hidden()} />
+      <Tabs.Screen name="pay"      options={hidden()} />
+      <Tabs.Screen name="administration"      options={hidden()} />
+      <Tabs.Screen name="finance"             options={hidden()} />
+      <Tabs.Screen name="withdrawals"         options={hidden()} />
 
     </Tabs>
   );

@@ -93,7 +93,7 @@ export default function AccountTab() {
 
   return (
     <View style={s.screen}>
-      <AppHeader />
+      <AppHeader title="Account" />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
 

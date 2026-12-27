@@ -114,7 +114,7 @@ export default function ReportsTab() {
 
   return (
     <View style={s.screen}>
-      <AppHeader />
+      <AppHeader title="Reports" />
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} colors={[theme.primary]} />}
         showsVerticalScrollIndicator={false}

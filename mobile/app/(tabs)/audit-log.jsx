@@ -115,7 +115,7 @@ export default function AuditLogTab() {
 
   return (
     <View style={s.screen}>
-      <AppHeader />
+      <AppHeader title="Audit Log" />
 
       {/* Search */}
       <View style={s.searchRow}>

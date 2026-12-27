@@ -114,7 +114,7 @@ export default function PayoutsTab() {
 
   return (
     <View style={s.screen}>
-      <AppHeader />
+      <AppHeader title="Payouts" />
 
       {/* Summary row */}
       <View style={s.summaryRow}>

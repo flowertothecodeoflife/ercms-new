@@ -155,7 +155,7 @@ export default function ContributionsTab() {
 
   return (
     <View style={s.screen}>
-      <AppHeader />
+      <AppHeader title="Contributions" />
 
       {/* Summary banner */}
       {pendingCount > 0 && (
