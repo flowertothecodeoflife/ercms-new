@@ -167,6 +167,7 @@ function StatusDropdown({ currentStatus, onSelect, locked }) {
 // Detail View — manages its own data fetch
 // --
 function EqubDetail({ equbId, canEditFn, userRole, onBack, onDeleted, onListRefetch }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [equb, setEqub]       = useState(null);
   const [loading, setLoading] = useState(true);
@@ -373,13 +374,13 @@ function EqubDetail({ equbId, canEditFn, userRole, onBack, onDeleted, onListRefe
             <div className="card-body">
               <dl className="row mb-0 small">
                 {[
-                  ['Frequency',          equb.frequency_display],
+                  ['Frequency',          equb.frequency_display || equb.frequency],
                   ['Contribution',       `ETB ${Number(equb.contribution_amount).toLocaleString()}`],
-                  ['Members',            `${equb.member_count} / ${equb.max_members || 'âˆž'}`],
-                  ['Multiple members',   equb.allow_multiple_memberships ? 'Allowed' : 'Not allowed'],
+                  ['Members',            `${equb.approved_member_count ?? equb.member_count ?? 0} / ${equb.max_members || '∞'}`],
+                  ['Multiple members',   equb.allow_multiple_memberships || equb.allow_multiple ? 'Allowed' : 'Not allowed'],
                   ['Start date',         equb.start_date || '—'],
                   ['Expected end',       equb.expected_end_date || '—'],
-                  ['Organizer',          equb.organizer_detail?.full_name || '—'],
+                  ['Organizer',          equb.organizer_detail?.full_name || equb.organizer_name || '—'],
                   ['Created',            new Date(equb.created_at).toLocaleDateString()],
                 ].map(([label, value]) => (
                   <React.Fragment key={label}>
@@ -407,8 +408,8 @@ function EqubDetail({ equbId, canEditFn, userRole, onBack, onDeleted, onListRefe
       <ConfirmDialog
         show={!!pendingStatus}
         title="Change Status"
-        message={`Set "${equb.name}" to ${STATUS_LABELS[pendingStatus]}?`}
-        confirmLabel={`Set to ${STATUS_LABELS[pendingStatus] ?? ''}`}
+        message={pendingStatus ? `Set "${equb.name}" to ${STATUS_LABELS[pendingStatus]}?` : ''}
+        confirmLabel={pendingStatus ? `Set to ${STATUS_LABELS[pendingStatus]}` : 'Confirm'}
         confirmStyle={pendingStatus === 'cancelled' ? 'danger' : 'success'}
         isLoading={actionSaving}
         onConfirm={() => handleStatusChange(pendingStatus)}
@@ -558,10 +559,10 @@ export default function EqubsPage() {
                     <tr key={eq.id}>
                       <td className="fw-semibold">{eq.name}</td>
                       <td><StatusBadge status={eq.status} label={STATUS_LABELS[eq.status]} /></td>
-                      <td>{eq.frequency_display}</td>
+                      <td className="text-capitalize">{eq.frequency_display || eq.frequency}</td>
                       <td>{Number(eq.contribution_amount).toLocaleString()}</td>
-                      <td>{eq.member_count} / {eq.max_members || 'âˆž'}</td>
-                      <td>{eq.organizer_name}</td>
+                      <td>{eq.approved_member_count ?? eq.member_count ?? 0} / {eq.max_members || '∞'}</td>
+                      <td>{eq.organizer_name || '—'}</td>
                       <td>{eq.start_date || '—'}</td>
                       <td>
                         <button className="btn btn-sm btn-outline-primary"
