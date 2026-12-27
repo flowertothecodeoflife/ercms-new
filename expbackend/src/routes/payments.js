@@ -289,5 +289,84 @@ router.post('/mpesa/callback/', async (req, res) => {
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 });
 
+// ── POST /verify/ — frontend polls this after Chapa return or M-Pesa PIN ────
+// Body: { tx_ref } for Chapa  OR  { payment_id } for M-Pesa
+// Verifies with the gateway and auto-completes if successful.
+router.post('/verify/', requireAuth, async (req, res) => {
+  const { tx_ref, payment_id } = req.body || {};
+
+  let payment = null;
+
+  if (tx_ref) {
+    // Chapa: verify by transaction reference
+    payment = await prisma.payment.findFirst({
+      where:   { gatewayReference: tx_ref, method: 'chapa' },
+      include: { contribution: { include: { membership: { include: { user: true } }, equb: true } } },
+    });
+    if (!payment) return res.status(404).json({ detail: 'Payment not found.' });
+
+    // Guard: only the payer or admin/treasurer can verify
+    const contrib = payment.contribution;
+    if (!['admin', 'treasurer'].includes(req.user.role) && contrib?.membership?.userId !== req.user.id) {
+      return res.status(403).json({ detail: 'Forbidden.' });
+    }
+
+    if (payment.status === 'completed') {
+      return res.json({ status: 'already_verified', contribution_status: contrib?.status });
+    }
+
+    // Ask Chapa for the real status
+    try {
+      const verifyResp = await chapaService.verifyTransaction(tx_ref);
+      const chapaStatus = (verifyResp?.data?.status || '').toLowerCase();
+
+      if (chapaStatus === 'success') {
+        await prisma.payment.update({
+          where: { id: payment.id },
+          data:  { status: 'completed', notes: `${payment.notes || ''} | Chapa verified on return` },
+        });
+        // Reload contribution with relations for autoVerify
+        const fresh = await prisma.payment.findUnique({
+          where:   { id: payment.id },
+          include: { contribution: { include: { membership: { include: { user: true } }, equb: true } } },
+        });
+        await autoVerifyContribution(prisma, fresh.id, fresh.contribution, 'Auto-verified via Chapa payment gateway');
+        return res.json({ status: 'verified' });
+      } else {
+        return res.json({ status: chapaStatus || 'pending' });
+      }
+    } catch (err) {
+      return res.status(502).json({ detail: `Chapa verification error: ${err.message}` });
+    }
+  }
+
+  if (payment_id) {
+    // M-Pesa: check if the callback already updated the payment
+    payment = await prisma.payment.findUnique({
+      where:   { id: Number(payment_id) },
+      include: { contribution: { include: { membership: { include: { user: true } }, equb: true } } },
+    });
+    if (!payment) return res.status(404).json({ detail: 'Payment not found.' });
+
+    const contrib = payment.contribution;
+    if (!['admin', 'treasurer'].includes(req.user.role) && contrib?.membership?.userId !== req.user.id) {
+      return res.status(403).json({ detail: 'Forbidden.' });
+    }
+
+    if (payment.status === 'completed') {
+      // Callback already processed it — make sure contribution is also verified
+      if (contrib?.status !== 'verified') {
+        await autoVerifyContribution(prisma, payment.id, contrib, 'Auto-verified via M-Pesa. Receipt: ' + payment.gatewayReference);
+      }
+      return res.json({ status: 'verified' });
+    }
+
+    // Still pending — M-Pesa callback hasn't arrived yet
+    return res.json({ status: 'pending', detail: 'M-Pesa payment not yet confirmed. Please wait and try again.' });
+  }
+
+  return res.status(400).json({ detail: 'Provide tx_ref (Chapa) or payment_id (M-Pesa).' });
+});
+
 module.exports = router;
 

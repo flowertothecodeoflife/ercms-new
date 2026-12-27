@@ -49,3 +49,15 @@ export async function initiateMpesa(contributionId, phoneNumber) {
   });
   return response.data;
 }
+
+// ── Verification ────────────────────────────────────────────────────────────
+
+/**
+ * Poll backend to verify a payment completed.
+ * Call after Chapa return OR after M-Pesa STK Push.
+ * @param {object} data  { tx_ref } for Chapa  OR  { payment_id } for M-Pesa
+ */
+export async function verifyPayment(data) {
+  const response = await apiClient.post('/payments/verify/', data);
+  return response.data;
+}

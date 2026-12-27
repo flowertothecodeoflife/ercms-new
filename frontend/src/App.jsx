@@ -82,7 +82,7 @@ export default function App() {
       {/* Keep old routes as redirects for backward compatibility */}
       <Route path="/login"           element={<Navigate to="/" replace />} />
       <Route path="/register"        element={<Navigate to="/" replace />} />
-      <Route path="/reset-password"  element={<Navigate to="/" replace />} />} />
+      <Route path="/reset-password"  element={<Navigate to="/" replace />} />
 
       {/* ── Authenticated routes ───────────────────────────────────────── */}
       <Route element={<PrivateRoute allowedRoles={ALL_ROLES} />}>

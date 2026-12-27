@@ -5,12 +5,13 @@
  *   History  – member's own contribution records with status + payment buttons
  *   Submit   – form for the member to submit a contribution
  */
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { useFetch } from '../../hooks/useFetch';
 import { listContributions, submitContribution } from '../../api/contributionsApi';
 import { getMyMemberships } from '../../api/membershipsApi';
-import { initiateChapa, initiateMpesa } from '../../api/paymentsApi';
+import { initiateChapa, initiateMpesa, verifyPayment } from '../../api/paymentsApi';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -23,7 +24,42 @@ function PaymentModal({ contribution, onClose, onPaid }) {
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState(null);
   const [chapaUrl, setChapaUrl]   = useState(null);
+  const [chapaTxRef, setChapaTxRef] = useState(null);
   const [mpesaSent, setMpesaSent] = useState(false);
+  const [mpesaPaymentId, setMpesaPaymentId] = useState(null);
+  const [polling, setPolling]     = useState(false);
+  const [pollMessage, setPollMessage] = useState('');
+
+  // Poll M-Pesa payment status every 5s for up to 60s
+  useEffect(() => {
+    if (!mpesaSent || !mpesaPaymentId) return;
+    setPolling(true);
+    setPollMessage('Waiting for M-Pesa confirmation…');
+    let attempts = 0;
+    const MAX = 12; // 12 × 5s = 60s
+    const interval = setInterval(async () => {
+      attempts++;
+      try {
+        const result = await verifyPayment({ payment_id: mpesaPaymentId });
+        if (result.status === 'verified') {
+          clearInterval(interval);
+          setPolling(false);
+          setPollMessage('');
+          onPaid();
+          onClose();
+        } else if (attempts >= MAX) {
+          clearInterval(interval);
+          setPolling(false);
+          setPollMessage('Payment not confirmed yet. The treasurer can verify manually if you paid.');
+        } else {
+          setPollMessage(`Waiting for M-Pesa confirmation… (${attempts * 5}s)`);
+        }
+      } catch {
+        // network blip — keep polling
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [mpesaSent, mpesaPaymentId]);
 
   const handlePay = async () => {
     setLoading(true);
@@ -32,11 +68,12 @@ function PaymentModal({ contribution, onClose, onPaid }) {
       if (method === 'chapa') {
         const result = await initiateChapa(contribution.id);
         setChapaUrl(result.checkout_url);
+        setChapaTxRef(result.tx_ref);
       } else {
         if (!phone.trim()) { setError(t('payment.phoneRequired')); setLoading(false); return; }
-        await initiateMpesa(contribution.id, phone.trim());
+        const result = await initiateMpesa(contribution.id, phone.trim());
+        setMpesaPaymentId(result.payment_id);
         setMpesaSent(true);
-        onPaid();
       }
     } catch (err) {
       const msg = err?.response?.data?.detail
@@ -46,6 +83,37 @@ function PaymentModal({ contribution, onClose, onPaid }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Called when user clicks "Open Chapa Checkout" — open in new tab then start polling
+  const handleChapaOpen = () => {
+    window.open(chapaUrl, '_blank');
+    // After opening, poll every 5s for up to 90s to catch the webhook result
+    setPolling(true);
+    setPollMessage('Waiting for Chapa payment confirmation…');
+    let attempts = 0;
+    const MAX = 18; // 18 × 5s = 90s
+    const interval = setInterval(async () => {
+      attempts++;
+      try {
+        const result = await verifyPayment({ tx_ref: chapaTxRef });
+        if (result.status === 'verified' || result.status === 'already_verified') {
+          clearInterval(interval);
+          setPolling(false);
+          setPollMessage('');
+          onPaid();
+          onClose();
+        } else if (attempts >= MAX) {
+          clearInterval(interval);
+          setPolling(false);
+          setPollMessage('Payment not confirmed yet. If you completed payment, the system will verify it shortly.');
+        } else {
+          setPollMessage(`Checking payment status… (${attempts * 5}s)`);
+        }
+      } catch {
+        // keep polling
+      }
+    }, 5000);
   };
 
   return (
@@ -69,25 +137,46 @@ function PaymentModal({ contribution, onClose, onPaid }) {
 
             {chapaUrl ? (
               <div className="text-center py-2">
-                <p className="mb-3">{t('payment.chapaRedirect')}</p>
-                <a href={chapaUrl} target="_blank" rel="noopener noreferrer"
-                   className="btn btn-success btn-lg w-100"
-                   onClick={() => { onPaid(); onClose(); }}>
-                  <i className="bi bi-box-arrow-up-right me-2" />
-                  {t('payment.openChapaCheckout')}
-                </a>
-                <button className="btn btn-link mt-2 text-muted small" onClick={onClose}>
-                  {t('common.cancel')}
-                </button>
+                {polling ? (
+                  <div className="py-3">
+                    <div className="spinner-border text-primary mb-3" />
+                    <p className="mb-1 fw-semibold">{pollMessage}</p>
+                    <p className="text-muted small">This window will close automatically when payment is confirmed.</p>
+                  </div>
+                ) : (
+                  <>
+                    <p className="mb-3">{t('payment.chapaRedirect')}</p>
+                    <button
+                      className="btn btn-success btn-lg w-100"
+                      onClick={handleChapaOpen}>
+                      <i className="bi bi-box-arrow-up-right me-2" />
+                      {t('payment.openChapaCheckout')}
+                    </button>
+                    <button className="btn btn-link mt-2 text-muted small" onClick={onClose}>
+                      {t('common.cancel')}
+                    </button>
+                  </>
+                )}
               </div>
             ) : mpesaSent ? (
               <div className="text-center py-3">
                 <i className="bi bi-phone-fill text-success" style={{ fontSize: '2.5rem' }} />
                 <p className="mt-2 fw-semibold">{t('payment.mpesaPromptSent')}</p>
                 <p className="text-muted small">{t('payment.mpesaInstructions')}</p>
-                <button className="btn btn-ercms-primary mt-2" onClick={onClose}>
-                  {t('common.close')}
-                </button>
+                {polling && (
+                  <div className="mt-3">
+                    <div className="spinner-border spinner-border-sm text-success me-2" />
+                    <span className="text-muted small">{pollMessage}</span>
+                  </div>
+                )}
+                {!polling && pollMessage && (
+                  <div className="alert alert-warning py-2 small mt-3">{pollMessage}</div>
+                )}
+                {!polling && (
+                  <button className="btn btn-ercms-primary mt-3" onClick={onClose}>
+                    {t('common.close')}
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -257,11 +346,30 @@ function SubmitContributionForm({ memberships, onSaved }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function MyContributionsPage() {
   const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab]           = useState('history');
   const [payTarget, setPayTarget] = useState(null);
+  const [chapaVerifying, setChapaVerifying] = useState(false);
 
   const { data: contributions, isLoading, error, refetch } = useFetch(listContributions, []);
   const { data: memberships } = useFetch(getMyMemberships, []);
+
+  // Auto-verify when Chapa redirects back with ?chapa_status=success&tx_ref=...
+  useEffect(() => {
+    const chapaStatus = searchParams.get('chapa_status');
+    const txRef       = searchParams.get('tx_ref');
+    if (chapaStatus === 'success' && txRef) {
+      setChapaVerifying(true);
+      verifyPayment({ tx_ref: txRef })
+        .then(() => {
+          refetch();
+          // Clean URL params
+          setSearchParams({});
+        })
+        .catch(() => {})
+        .finally(() => setChapaVerifying(false));
+    }
+  }, []);
 
   const verified    = (contributions || []).filter(c => c.status === 'verified').length;
   const submitted   = (contributions || []).filter(c => c.status === 'submitted').length;
@@ -276,6 +384,14 @@ export default function MyContributionsPage() {
         <h1>{t('contributions.myTitle')}</h1>
         <p className="text-muted mb-0">{t('contributions.mySubtitle')}</p>
       </div>
+
+      {/* Auto-verify banner when returning from Chapa */}
+      {chapaVerifying && (
+        <div className="alert alert-info d-flex align-items-center gap-2 mb-3">
+          <span className="spinner-border spinner-border-sm" />
+          <span>Verifying your Chapa payment… please wait.</span>
+        </div>
+      )}
 
       {/* Summary row */}
       {contributions && contributions.length > 0 && (
