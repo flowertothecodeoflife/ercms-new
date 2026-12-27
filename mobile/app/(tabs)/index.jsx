@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../src/lib/theme';
 import { useAuth } from '../../src/context/AuthContext';
 import * as ercms from '../../src/lib/ercms';
+import AppHeader from '../../src/components/AppHeader';
 
 /**
  * Role-aware Home feed (Phase 1).
@@ -122,6 +123,8 @@ export default function HomeTab() {
   };
 
   return (
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+      <AppHeader />
     <ScrollView
       style={s.screen}
       contentContainerStyle={{ paddingBottom: 28 }}
@@ -155,6 +158,7 @@ export default function HomeTab() {
         </View>
       )}
     </ScrollView>
+    </View>
   );
 }
 
@@ -169,7 +173,7 @@ function setRecentFrom(list, target) {
 
 function makeStyles(theme) {
   return StyleSheet.create({
-    screen:      { flex: 1, backgroundColor: theme.bg, paddingHorizontal: 14, paddingTop: 48 },
+    screen:      { flex: 1, backgroundColor: theme.bg, paddingHorizontal: 14, paddingTop: 16 },
     welcome:     { color: theme.text, fontSize: 22, fontWeight: '800' },
     role:        { color: theme.primary, fontSize: 12, fontWeight: '700', marginTop: 2, marginBottom: 16, textTransform: 'uppercase', letterSpacing: 1 },
     cardGrid:    { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

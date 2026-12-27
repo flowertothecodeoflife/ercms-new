@@ -9,6 +9,7 @@ import {
 import { useTheme } from '../../src/lib/theme';
 import { useAuth } from '../../src/context/AuthContext';
 import api from '../../src/lib/api';
+import AppHeader from '../../src/components/AppHeader';
 import EmptyState from '../../src/components/EmptyState';
 import LoadingScreen from '../../src/components/LoadingScreen';
 
@@ -71,8 +72,8 @@ export default function NotificationsTab() {
 
   return (
     <View style={s.screen}>
-      <View style={s.header}>
-        <Text style={s.title}>Notifications</Text>
+      <AppHeader />
+      <View style={s.toolbar}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Pressable onPress={() => setUnreadOnly(p => !p)} style={[s.chip, unreadOnly && s.chipActive]}>
             <Text style={[s.chipText, unreadOnly && { color: '#fff' }]}>Unread</Text>
@@ -98,8 +99,7 @@ export default function NotificationsTab() {
 }
 const listStyles = (theme) => StyleSheet.create({
   screen:       { flex: 1, backgroundColor: theme.bg },
-  header:       { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, paddingTop: 50, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: theme.border },
-  title:        { color: theme.text, fontWeight: '900', fontSize: 20 },
+  toolbar:      { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: theme.border },
   chip:         { backgroundColor: theme.cardAlt, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: theme.border },
   chipActive:   { backgroundColor: theme.primary, borderColor: theme.primary },
   chipText:     { color: theme.textMuted, fontSize: 12, fontWeight: '600' },

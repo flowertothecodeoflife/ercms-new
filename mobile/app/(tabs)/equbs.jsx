@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../src/lib/theme';
 import { useAuth } from '../../src/context/AuthContext';
 import api from '../../src/lib/api';
+import AppHeader from '../../src/components/AppHeader';
 import StatusBadge from '../../src/components/StatusBadge';
 import EmptyState from '../../src/components/EmptyState';
 import LoadingScreen from '../../src/components/LoadingScreen';
@@ -349,6 +350,7 @@ export default function EqubsTab() {
 
   return (
     <View style={s.screen}>
+      <AppHeader />
       {/* Search bar */}
       <View style={s.searchRow}>
         <Ionicons name="search-outline" size={16} color={theme.textMuted} style={{ marginRight: 6 }} />
@@ -407,7 +409,7 @@ export default function EqubsTab() {
   );
 }
 const listStyles = (theme) => StyleSheet.create({
-  screen:       { flex: 1, backgroundColor: theme.bg, padding: 14, paddingTop: 48 },
+  screen:       { flex: 1, backgroundColor: theme.bg, padding: 14, paddingTop: 8 },
   searchRow:    { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, borderWidth: 1, borderColor: theme.border, marginBottom: 10 },
   searchInput:  { flex: 1, color: theme.text, fontSize: 14 },
   chipScroll:   { marginBottom: 12, flexGrow: 0 },
