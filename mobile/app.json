@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "ERCMS",
+    "slug": "ercms-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "ercms",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0d0e1a",
+    "splash": {
+      "backgroundColor": "#0d0e1a",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.ercms.mobile"
+    },
+    "android": {
+      "package": "com.ercms.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#0d0e1a"
+      }
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
