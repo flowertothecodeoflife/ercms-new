@@ -2,20 +2,38 @@
  * My Equb tab — member role.
  * Sub-tabs: My Equbs · My Contributions · My Payouts
  * Mirrors: /my-equbs · /my-contributions · /my-payouts
+ *
+ * Phase 5: real Chapa + M-Pesa payment flows.
+ *
+ * Chapa flow:
+ *   1. POST /payments/chapa/initiate/  → checkout_url + tx_ref
+ *   2. openBrowserAsync(checkout_url)
+ *   3. Poll POST /payments/verify/ { tx_ref } every 5 s → status
+ *
+ * M-Pesa flow:
+ *   1. POST /payments/mpesa/stk-push/  → payment_id
+ *   2. Show "Check your phone" UI
+ *   3. Poll POST /payments/verify/ { payment_id } every 5 s → status
+ *
+ * Both flows drive PaymentStatus step prop:
+ *   0=Initiating  1=Gateway  2=Verifying  3=Done  4=Failed
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, Pressable, ScrollView, FlatList,
   RefreshControl, Alert, StyleSheet, ActivityIndicator, Modal,
 } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/lib/theme';
 import api from '../../src/lib/api';
+import { initiateChapa, initiateMpesa, startPolling } from '../../src/lib/payments';
 import AppHeader from '../../src/components/AppHeader';
 import SubTabBar from '../../src/components/SubTabBar';
 import StatusBadge from '../../src/components/StatusBadge';
 import EmptyState from '../../src/components/EmptyState';
 import LoadingScreen from '../../src/components/LoadingScreen';
+import PaymentStatus from '../../src/components/PaymentStatus';
 
 const safe = async (fn) => { try { return await fn(); } catch { return null; } };
 const fmtETB = (n) => `ETB ${Number(n || 0).toLocaleString()}`;
@@ -182,18 +200,82 @@ const meqs = (t) => StyleSheet.create({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// PHONE NUMBER PROMPT MODAL (for M-Pesa)
+// ─────────────────────────────────────────────────────────────────────────────
+function PhonePrompt({ visible, onConfirm, onCancel, theme }) {
+  const [phone, setPhone] = useState('');
+  const s = ppStyles(theme);
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+      <Pressable style={s.overlay} onPress={onCancel}>
+        <Pressable style={s.sheet} onPress={e => e.stopPropagation()}>
+          <Text style={s.title}>M-Pesa Phone Number</Text>
+          <Text style={s.sub}>Enter the Safaricom number to receive the payment prompt.</Text>
+          <TextInput
+            style={s.input}
+            value={phone}
+            onChangeText={setPhone}
+            placeholder="e.g. 0712345678"
+            placeholderTextColor={theme.textMuted}
+            keyboardType="phone-pad"
+            autoFocus
+          />
+          <Text style={s.hint}>Format: 07XXXXXXXX or 2547XXXXXXXX</Text>
+          <View style={s.btnRow}>
+            <Pressable onPress={onCancel} style={[s.btn, s.cancelBtn]}>
+              <Text style={s.cancelText}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => { if (phone.trim()) { onConfirm(phone.trim()); setPhone(''); } }}
+              disabled={!phone.trim()}
+              style={[s.btn, s.confirmBtn, !phone.trim() && { opacity: 0.5 }]}
+            >
+              <Text style={s.confirmText}>Send Push</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const ppStyles = (t) => StyleSheet.create({
+  overlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  sheet:       { backgroundColor: t.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 24, paddingBottom: 36 },
+  title:       { color: t.text, fontSize: 18, fontWeight: '900', marginBottom: 4 },
+  sub:         { color: t.textMuted, fontSize: 13, marginBottom: 16, lineHeight: 18 },
+  input:       { backgroundColor: t.cardAlt, color: t.text, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, borderWidth: 1, borderColor: t.border, marginBottom: 6 },
+  hint:        { color: t.textMuted, fontSize: 11, marginBottom: 20 },
+  btnRow:      { flexDirection: 'row', gap: 10 },
+  btn:         { flex: 1, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
+  cancelBtn:   { backgroundColor: t.cardAlt, borderWidth: 1, borderColor: t.border },
+  cancelText:  { color: t.text, fontWeight: '700', fontSize: 14 },
+  confirmBtn:  { backgroundColor: t.primary },
+  confirmText: { color: '#fff', fontWeight: '900', fontSize: 14 },
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // MY CONTRIBUTIONS
 // ─────────────────────────────────────────────────────────────────────────────
 function MyContributions({ theme }) {
-  const [contribs, setContribs]     = useState([]);
+  const [contribs, setContribs]       = useState([]);
   const [memberships, setMemberships] = useState([]);
-  const [loading, setLoading]       = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [innerTab, setInnerTab]     = useState('history');
-  const [form, setForm]             = useState({ membership: '', amount: '', period_label: '', notes: '' });
-  const [submitting, setSubmitting] = useState(false);
-  const [submitMsg, setSubmitMsg]   = useState(null);
-  const [payModal, setPayModal]     = useState(null);
+  const [loading, setLoading]         = useState(true);
+  const [refreshing, setRefreshing]   = useState(false);
+  const [innerTab, setInnerTab]       = useState('history');
+  const [form, setForm]               = useState({ membership: '', amount: '', period_label: '', notes: '' });
+  const [submitting, setSubmitting]   = useState(false);
+  const [submitMsg, setSubmitMsg]     = useState(null);
+
+  // Payment state
+  const [methodSheet, setMethodSheet]   = useState(null);  // contrib being paid
+  const [phonePrompt, setPhonePrompt]   = useState(false); // M-Pesa phone modal
+  const [payStep, setPayStep]           = useState(-1);    // -1 = hidden
+  const [payMethod, setPayMethod]       = useState('chapa');
+  const [payTarget, setPayTarget]       = useState(null);  // contrib being paid
+  const [pollMsg, setPollMsg]           = useState('');
+  const cancelPollRef                   = useRef(null);
+
   const s = mcs(theme);
 
   const load = useCallback(async () => {
@@ -209,6 +291,7 @@ function MyContributions({ theme }) {
   useEffect(() => { load(); }, [load]);
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
+  // ── Submit contribution record (manual) ────────────────────────────────────
   const submitContrib = async () => {
     if (!form.membership || !form.amount || !form.period_label) {
       setSubmitMsg({ type: 'err', text: 'Equb, amount, and period are required.' }); return;
@@ -230,26 +313,117 @@ function MyContributions({ theme }) {
     }
   };
 
-  const initiatePayment = async (contrib, method) => {
-    setPayModal(null);
-    if (method === 'chapa') {
-      const res = await safe(() => api.post('/payments/chapa/initiate/', { contribution_id: contrib.id }).then(r => r.data));
-      if (res?.checkout_url) {
-        Alert.alert('Chapa Checkout', `Payment URL ready. Opening in browser is available in Phase 5.\n\nURL: ${res.checkout_url}`);
-      } else { Alert.alert('Failed to initiate Chapa payment.'); }
-    } else if (method === 'mpesa') {
-      Alert.alert('M-Pesa', 'Enter your Safaricom phone number to receive STK push.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Send Push', onPress: async () => {
-          const r = await safe(() => api.post('/payments/mpesa/stk-push/', { contribution_id: contrib.id, phone: '' }).then(x => x.data));
-          Alert.alert(r ? 'STK push sent! Check your phone.' : 'Failed to send STK push.');
-        }},
-      ]);
-    }
+  // ── Shared: start polling after gateway action ──────────────────────────────
+  const beginPolling = (pollParams, method, contrib) => {
+    if (cancelPollRef.current) cancelPollRef.current();
+    setPayStep(2); // Verifying
+    setPollMsg('Confirming payment…');
+
+    cancelPollRef.current = startPolling(
+      pollParams,
+      (status, attempt) => {
+        setPollMsg(`Checking payment status… (${attempt * 5}s)`);
+      },
+      (finalStatus) => {
+        cancelPollRef.current = null;
+        if (finalStatus === 'verified' || finalStatus === 'already_verified') {
+          setPayStep(3); // Done
+          load();
+        } else if (finalStatus === 'timeout') {
+          setPollMsg('Payment not confirmed after 90 s. The treasurer can verify manually if you paid.');
+          setPayStep(4); // Failed — but payment may still arrive
+        } else {
+          setPollMsg('Payment was not completed or was cancelled.');
+          setPayStep(4); // Failed
+        }
+      },
+      5000,
+      18, // 90 s max
+    );
   };
 
-  const verified   = contribs.filter(c => c.status === 'verified').length;
-  const submitted  = contribs.filter(c => c.status === 'submitted').length;
+  // ── Chapa: initiate → open browser → poll ──────────────────────────────────
+  const handleChapa = async (contrib) => {
+    setMethodSheet(null);
+    setPayTarget(contrib);
+    setPayMethod('chapa');
+    setPayStep(0); // Initiating
+    setPollMsg('');
+
+    let result;
+    try {
+      result = await initiateChapa(contrib.id);
+    } catch (err) {
+      setPollMsg(err?.response?.data?.detail || 'Failed to connect to payment gateway.');
+      setPayStep(4);
+      return;
+    }
+
+    if (!result?.checkout_url) {
+      setPollMsg('Gateway did not return a checkout URL.');
+      setPayStep(4);
+      return;
+    }
+
+    setPayStep(1); // Gateway — opening browser
+    setPollMsg('');
+
+    // Open Chapa checkout in in-app browser
+    await WebBrowser.openBrowserAsync(result.checkout_url, {
+      dismissButtonStyle: 'close',
+      presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
+    });
+
+    // Browser closed (user finished or dismissed) — start polling
+    beginPolling({ tx_ref: result.tx_ref }, 'chapa', contrib);
+  };
+
+  // ── M-Pesa: show phone prompt → initiate STK → poll ────────────────────────
+  const handleMpesaPhone = async (phone) => {
+    setPhonePrompt(false);
+    setPayStep(0); // Initiating
+    setPollMsg('');
+
+    let result;
+    try {
+      result = await initiateMpesa(payTarget.id, phone);
+    } catch (err) {
+      setPollMsg(err?.response?.data?.detail || 'M-Pesa gateway error.');
+      setPayStep(4);
+      return;
+    }
+
+    if (!result?.payment_id) {
+      setPollMsg('Gateway did not return a payment ID.');
+      setPayStep(4);
+      return;
+    }
+
+    setPayStep(1); // Gateway — user checks phone
+    beginPolling({ payment_id: result.payment_id }, 'mpesa', payTarget);
+  };
+
+  const handleMpesa = (contrib) => {
+    setMethodSheet(null);
+    setPayTarget(contrib);
+    setPayMethod('mpesa');
+    setPhonePrompt(true);
+  };
+
+  const closePaymentStatus = () => {
+    if (cancelPollRef.current) { cancelPollRef.current(); cancelPollRef.current = null; }
+    setPayStep(-1);
+    setPayTarget(null);
+    setPollMsg('');
+  };
+
+  const retryPayment = () => {
+    closePaymentStatus();
+    if (payTarget) setMethodSheet(payTarget);
+  };
+
+  const verified  = contribs.filter(c => c.status === 'verified').length;
+  const submitted = contribs.filter(c => c.status === 'submitted').length;
 
   const INNER = [
     { key: 'history', label: 'History' },
@@ -269,18 +443,24 @@ function MyContributions({ theme }) {
 
       <View style={s.innerNav}>
         {INNER.map(t => (
-          <Pressable key={t.key} onPress={() => setInnerTab(t.key)} style={[s.innerBtn, innerTab === t.key && s.innerBtnActive]}>
+          <Pressable key={t.key} onPress={() => setInnerTab(t.key)}
+            style={[s.innerBtn, innerTab === t.key && s.innerBtnActive]}>
             <Text style={[s.innerBtnText, innerTab === t.key && { color: theme.primary }]}>{t.label}</Text>
           </Pressable>
         ))}
       </View>
 
+      {/* ── History tab ── */}
       {innerTab === 'history' && (
         <FlatList
           data={contribs}
           keyExtractor={item => String(item.id)}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} colors={[theme.primary]} />}
-          ListEmptyComponent={<EmptyState icon="💵" title="No contributions yet" subtitle="Submit your first contribution above." />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}
+            tintColor={theme.primary} colors={[theme.primary]} />}
+          ListEmptyComponent={
+            <EmptyState icon="💵" title="No contributions yet"
+              subtitle="Switch to 'Submit New' to record your first contribution." />
+          }
           contentContainerStyle={{ paddingBottom: 24 }}
           renderItem={({ item: c }) => (
             <View style={s.card}>
@@ -296,8 +476,9 @@ function MyContributions({ theme }) {
                 </View>
               </View>
               {c.verification_note ? <Text style={s.verNote}>{c.verification_note}</Text> : null}
+              {/* Pay button — only for unverified/unrejected contributions */}
               {c.status !== 'verified' && c.status !== 'rejected' && (
-                <Pressable onPress={() => setPayModal(c)} style={s.payBtn}>
+                <Pressable onPress={() => setMethodSheet(c)} style={s.payBtn}>
                   <Ionicons name="card-outline" size={14} color="#fff" />
                   <Text style={s.payBtnTxt}>Pay Now</Text>
                 </Pressable>
@@ -307,65 +488,103 @@ function MyContributions({ theme }) {
         />
       )}
 
+      {/* ── Submit New tab ── */}
       {innerTab === 'submit' && (
         <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
           {submitMsg && (
-            <View style={[s.msgBox, submitMsg.type === 'ok' ? { backgroundColor: theme.success + '22' } : { backgroundColor: theme.danger + '22' }]}>
-              <Text style={{ color: submitMsg.type === 'ok' ? theme.success : theme.danger, fontWeight: '700' }}>{submitMsg.text}</Text>
+            <View style={[s.msgBox,
+              submitMsg.type === 'ok'
+                ? { backgroundColor: theme.success + '22' }
+                : { backgroundColor: theme.danger + '22' }]}>
+              <Text style={{ color: submitMsg.type === 'ok' ? theme.success : theme.danger, fontWeight: '700' }}>
+                {submitMsg.text}
+              </Text>
             </View>
           )}
           <Text style={s.fieldLabel}>Equb Group *</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}
+            style={{ marginBottom: 12 }}
             contentContainerStyle={{ gap: 6, flexDirection: 'row' }}>
             {memberships.map(m => (
               <Pressable key={m.id} onPress={() => setForm(p => ({ ...p, membership: String(m.id) }))}
                 style={[s.chip, String(form.membership) === String(m.id) && s.chipActive]}>
-                <Text style={[s.chipText, String(form.membership) === String(m.id) && { color: '#fff' }]}>{m.equb_name}</Text>
+                <Text style={[s.chipText, String(form.membership) === String(m.id) && { color: '#fff' }]}>
+                  {m.equb_name}
+                </Text>
               </Pressable>
             ))}
           </ScrollView>
           {[
             { label: 'Period (e.g. 2026-10) *', key: 'period_label' },
-            { label: 'Amount (ETB) *', key: 'amount', numeric: true },
-            { label: 'Notes (optional)', key: 'notes' },
+            { label: 'Amount (ETB) *',           key: 'amount',       numeric: true },
+            { label: 'Notes (optional)',          key: 'notes' },
           ].map(f => (
             <View key={f.key} style={{ marginBottom: 12 }}>
               <Text style={s.fieldLabel}>{f.label}</Text>
-              <TextInput style={s.input} value={form[f.key]} onChangeText={v => setForm(p => ({ ...p, [f.key]: v }))}
-                placeholderTextColor={theme.textMuted} keyboardType={f.numeric ? 'numeric' : 'default'} />
+              <TextInput style={s.input} value={form[f.key]}
+                onChangeText={v => setForm(p => ({ ...p, [f.key]: v }))}
+                placeholderTextColor={theme.textMuted}
+                keyboardType={f.numeric ? 'numeric' : 'default'} />
             </View>
           ))}
           <Pressable onPress={submitContrib} disabled={submitting}
             style={[s.submitBtn2, submitting && { opacity: 0.6 }]}>
-            {submitting ? <ActivityIndicator color="#fff" /> : <Text style={s.submitBtn2Txt}>Submit Contribution</Text>}
+            {submitting
+              ? <ActivityIndicator color="#fff" />
+              : <Text style={s.submitBtn2Txt}>Submit Contribution</Text>}
           </Pressable>
         </ScrollView>
       )}
 
-      {/* Payment method bottom sheet */}
-      {payModal && (
-        <View style={s.paySheet}>
-          <Text style={s.paySheetTitle}>Pay {fmtETB(payModal.amount)}</Text>
-          <Text style={s.paySheetSub}>{payModal.equb_name}  ·  {payModal.period_label}</Text>
-          {[
-            { id: 'chapa', label: 'Chapa', icon: 'card-outline', note: 'Credit/Debit card' },
-            { id: 'mpesa', label: 'M-Pesa', icon: 'phone-portrait-outline', note: 'Mobile money' },
-          ].map(m => (
-            <Pressable key={m.id} onPress={() => initiatePayment(payModal, m.id)} style={s.payMethodRow}>
-              <Ionicons name={m.icon} size={22} color={theme.primary} style={{ marginRight: 12 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={s.payMethodLabel}>{m.label}</Text>
-                <Text style={s.payMethodNote}>{m.note}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+      {/* ── Payment method bottom sheet ── */}
+      {methodSheet && (
+        <>
+          <Pressable style={s.payOverlay} onPress={() => setMethodSheet(null)} />
+          <View style={s.paySheet}>
+            <Text style={s.paySheetTitle}>Pay {fmtETB(methodSheet.amount)}</Text>
+            <Text style={s.paySheetSub}>{methodSheet.equb_name}  ·  {methodSheet.period_label}</Text>
+            {[
+              { id: 'chapa', label: 'Chapa',  icon: 'card-outline',           note: 'Credit / Debit card via Chapa',    action: handleChapa },
+              { id: 'mpesa', label: 'M-Pesa', icon: 'phone-portrait-outline', note: 'Mobile money — STK push to phone', action: handleMpesa },
+            ].map(m => (
+              <Pressable key={m.id} onPress={() => m.action(methodSheet)} style={s.payMethodRow}>
+                <Ionicons name={m.icon} size={22} color={theme.primary} style={{ marginRight: 12 }} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.payMethodLabel}>{m.label}</Text>
+                  <Text style={s.payMethodNote}>{m.note}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+              </Pressable>
+            ))}
+            <Pressable onPress={() => setMethodSheet(null)} style={s.payCancel}>
+              <Text style={{ color: theme.textMuted, fontWeight: '700' }}>Cancel</Text>
             </Pressable>
-          ))}
-          <Pressable onPress={() => setPayModal(null)} style={s.payCancel}>
-            <Text style={{ color: theme.textMuted, fontWeight: '700' }}>Cancel</Text>
-          </Pressable>
-        </View>
+          </View>
+        </>
       )}
-      {payModal && <Pressable style={s.payOverlay} onPress={() => setPayModal(null)} />}
+
+      {/* ── M-Pesa phone number prompt ── */}
+      <PhonePrompt
+        visible={phonePrompt}
+        onConfirm={handleMpesaPhone}
+        onCancel={() => { setPhonePrompt(false); setPayTarget(null); }}
+        theme={theme}
+      />
+
+      {/* ── Payment progress stepper ── */}
+      {payStep >= 0 && payTarget && (
+        <PaymentStatus
+          visible
+          step={payStep}
+          method={payMethod}
+          amount={payTarget.amount}
+          equbName={payTarget.equb_name}
+          period={payTarget.period_label}
+          pollMsg={pollMsg}
+          onClose={closePaymentStatus}
+          onRetry={payStep === 4 ? retryPayment : undefined}
+        />
+      )}
     </View>
   );
 }

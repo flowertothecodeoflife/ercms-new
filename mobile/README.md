@@ -107,7 +107,7 @@ The title suffix updates when the user switches bottom tabs. It reflects the **t
 ```
 mobile/
 ├── app/
-│   ├── _layout.jsx                    Root stack — ThemeProvider, AuthContext, i18n
+│   ├── _layout.jsx                    Root stack — ThemeProvider, AuthContext, i18n, Chapa deep-link handler
 │   ├── index.jsx                      Auth gate (tabs ↔ login)
 │   ├── (auth)/
 │   │   ├── login.jsx
@@ -139,6 +139,7 @@ mobile/
     ├── components/
     │   ├── AppHeader.jsx              Top bar: ERCMS brand (marquee title), bell, theme, lang
     │   ├── SubTabBar.jsx              Horizontal scrollable sub-tab strip (used in section screens)
+    │   ├── PaymentStatus.jsx          Animated 4-step payment stepper modal (Phase 5)
     │   ├── StatusBadge.jsx
     │   ├── EmptyState.jsx
     │   ├── LoadingScreen.jsx
@@ -149,6 +150,7 @@ mobile/
         ├── api.js
         ├── auth.js
         ├── ercms.js
+        ├── payments.js                Chapa + M-Pesa wrappers + startPolling helper
         ├── theme.js
         ├── i18n.js
         └── passwordStrength.js
@@ -179,27 +181,40 @@ AppHeader component (bell, theme toggle, language toggle). Dynamic 5-tab layout.
 - Member: 3-sub-tab My Equb, 2-sub-tab Rotation & Request
 - Each sub-tab is a full port of the corresponding web page
 
+### Phase 5 — Payments (Chapa + M-Pesa) ✅
+
+**Member — contribution payment:**
+- `src/lib/payments.js` — typed wrappers: `initiateChapa`, `initiateMpesa`, `verifyPayment`, `listBanks`, `initiateChapaPayout`, `startPolling`
+- `PaymentStatus` component — animated 4-step modal: Initiating → Gateway → Verifying → Done / Failed
+- My Contributions tab (member-my-equb.jsx):
+  - **Chapa**: calls `/payments/chapa/initiate/`, opens checkout URL in `expo-web-browser` (in-app sheet), then polls `/payments/verify/ { tx_ref }` every 5 s until verified or 90 s timeout
+  - **M-Pesa**: `PhonePrompt` modal collects Safaricom number, calls `/payments/mpesa/stk-push/`, then polls `/payments/verify/ { payment_id }` every 5 s
+  - Both flows drive `PaymentStatus` step prop; retry button on failure
+- Deep-link return: `app/_layout.jsx` `useChapaReturn` hook listens for `ercms://payment-return?chapa_status=success&tx_ref=...` on both cold-start and foreground, fires `verifyPayment` immediately when Chapa redirects back
+
+**Treasurer — payout disbursement:**
+- `payouts.jsx` — `BankPickerModal`: fetches `/payments/chapa/banks/`, searchable list, account number input, calls `initiateChapaPayout` → confirms Chapa bank transfer
+- Each pending payout card has two buttons: **Chapa Transfer** (gateway) and **Manual** (direct mark-paid)
+- Success banner auto-dismisses after 8 s
+
 ---
 
 ## Upcoming phases
 
-### Phase 5 — Payments (Chapa + M-Pesa)
-Wire up `/payments/chapa/initiate/` and `/payments/mpesa/stk-push/` in `member-my-equb.jsx` My Contributions tab. Add `PaymentStatus` stepper component and Chapa deep-link return handling via `expo-web-browser`.
+### Phase 6 — Push Notifications 🔜
+Install `expo-notifications` and `expo-device`. On login, register the device push token and store it via `PATCH /api/auth/me/` (requires backend `pushToken` field migration). Extend backend `sendNotification()` to fire FCM/APNs when a token is present. Handle notification tap → navigate to the relevant screen (contribution, meeting, etc.).
 
-### Phase 6 — Push Notifications
-Install `expo-notifications`, register push token on login, extend backend `sendNotification()` to fire FCM/APNs.
+### Phase 7 — Profile Editing 🔜
+Wire the Account tab "Edit Profile" and "Change Password" buttons to real API calls: `PATCH /api/auth/me/` for name + phone, `POST /api/auth/change-password/` for password update. Add inline validation matching backend rules.
 
-### Phase 7 — Profile Editing
-Wire Account tab Edit Profile and Change Password to `PATCH /api/auth/me/` and `POST /api/auth/change-password/`.
+### Phase 8 — Charts in Finance & Reports 🔜
+Add `victory-native` bar/pie/line charts to the Reports sub-tab (admin + auditor). Charts: contributions per month (bar), equb status distribution (pie), payout trend over time (line). Data sourced from `/reports/financial-summary/` and `/reports/system-overview/`.
 
-### Phase 8 — Charts in Finance & Reports
-Add `victory-native` bar/pie/line charts to the Reports sub-tab.
+### Phase 9 — Offline Support & Caching 🔜
+Install `@tanstack/react-query` with `AsyncStorage` persister. Serve stale data while re-fetching. Queue failed mutations (contribution submit, attendance mark) in a local queue; replay on reconnect using `@react-native-community/netinfo`. Show "Offline" banner in `AppHeader` when disconnected.
 
-### Phase 9 — Offline Support
-`@tanstack/react-query` with AsyncStorage persistence, mutation queue, NetInfo offline banner.
-
-### Phase 10 — EAS Build
-`eas.json` preview (APK) and production (AAB) profiles, app icon, splash screen.
+### Phase 10 — EAS Build & Distribution 🔜
+Configure `eas.json` with `preview` profile (APK) and `production` profile (AAB). Set proper app icon (`assets/icon.png` 1024×1024), splash screen (`assets/splash.png`), and version/build numbers. Run `eas build --platform android --profile preview` for a distributable APK. For Play Store: signed AAB to internal track.
 
 ---
 
@@ -213,7 +228,7 @@ Add `victory-native` bar/pie/line charts to the Reports sub-tab.
 | Equbs | `/equbs/` `/equbs/<id>/` `/equbs/my/` `/equbs/<id>/status/` |
 | Memberships | `/memberships/` `/memberships/<id>/review/` `/memberships/my/` |
 | Contributions | `/contributions/` `/contributions/<id>/verify/` `/contributions/<id>/flag/` |
-| Payments | `/payments/chapa/initiate/` `/payments/mpesa/stk-push/` `/payments/chapa/payout/` |
+| Payments | `/payments/chapa/initiate/` `/payments/mpesa/stk-push/` `/payments/chapa/payout/` `/payments/chapa/banks/` `/payments/verify/` |
 | Payouts | `/payouts/` `/payouts/my/` `/payouts/<id>/mark-paid/` |
 | Rotations | `/rotations/` `/rotations/my/` |
 | Meetings | `/meetings/` `/meetings/<id>/attendance/` |
@@ -244,6 +259,9 @@ Add `victory-native` bar/pie/line charts to the Reports sub-tab.
 ## Development notes
 
 - Always run `npx expo start --clear` after adding new screens
-- Payment webhooks need a public URL — use `ngrok` for Chapa/M-Pesa local testing
+- **Payment testing**: Chapa and M-Pesa webhooks need a public callback URL. Use `ngrok http 4000` and set `BACKEND_BASE_URL=https://<ngrok-id>.ngrok.io` in `expbackend/.env` before testing real gateway flows
+- **Chapa test keys**: use `CHASECK_TEST-...` prefix. Test card: 4000 0000 0000 0000, any future expiry, any CVV
+- **M-Pesa sandbox**: use Safaricom sandbox credentials; STK push only works to numbers registered in the sandbox
+- **Deep-link testing on emulator**: `adb shell am start -W -a android.intent.action.VIEW -d "ercms://payment-return?chapa_status=success&tx_ref=ERCMS-C-TEST" com.ercms.mobile`
 - `profile.jsx` still exists but is hidden in the tab layout (replaced by `account.jsx`)
 - Keep `am.json` in sync with `frontend/src/locales/am.json`
