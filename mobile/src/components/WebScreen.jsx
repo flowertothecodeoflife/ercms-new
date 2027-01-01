@@ -1,67 +1,54 @@
 /**
  * WebScreen — WebView wrapper that loads a page from the live web app.
  *
- * Key behaviours
- * ──────────────
- * 1. Auth bridge: injects ercms_auth_token into localStorage BEFORE the
- *    page renders so the web app's React context finds it on mount.
- * 2. CSS injection: hides .ercms-sidebar and .ercms-topbar; removes left
- *    margin so the native AppHeader + tab bar replace them.
- * 3. Cross-tab navigation guard: if a link inside the WebView points to a
- *    URL that belongs to a DIFFERENT native tab:
- *      a. onShouldStartLoadWithRequest returns false  → WebView stays on
- *         its own path (Dashboard stays /dashboard, etc.)
- *      b. WEB_NAV_EVENT is emitted  → _layout.jsx switches the native tab
- *         and passes the target path as ?initialPath= to the new screen.
- * 4. Android back button: goes back inside WebView history first.
- * 5. Logout: listens for 'ercms_webview_clear_auth' and clears localStorage.
- * 6. forwardRef exposes clearAuth() and reload() for parent screens.
+ * Step 1 (this version):
+ *   onNavigationStateChange watches every URL change inside the WebView.
+ *   When the new URL belongs to a DIFFERENT native tab it fires WEB_NAV_EVENT
+ *   so _layout.jsx can call router.push() to switch the native tab.
+ *   The WebView is allowed to follow the URL in this step — the source tab
+ *   cleanup (reload-to-own-path) will be added in Step 2 once tab switching
+ *   is confirmed working.
+ *
+ * Other behaviours:
+ *   - Auth bridge: injects ercms_auth_token into localStorage before render
+ *   - CSS injection: hides web navbar + sidebar
+ *   - Android back button handling
+ *   - Logout localStorage clear via 'ercms_webview_clear_auth' event
+ *   - forwardRef: clearAuth() and reload()
  *
  * Props
- * ─────
- *   path        {string}  Web app path e.g. '/dashboard'  (required)
- *   screenName  {string}  Name of the native tab screen this WebView belongs
- *                         to — used to detect cross-tab navigation.
- *   style       {object}  Optional container style.
+ *   path        {string}  Web path e.g. '/dashboard'
+ *   screenName  {string}  Native screen name this WebView belongs to
+ *   style       {object}  Optional container style
  */
 import React, {
   forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState,
 } from 'react';
-import { View, StyleSheet, BackHandler, ActivityIndicator, DeviceEventEmitter } from 'react-native';
+import {
+  View, StyleSheet, BackHandler, ActivityIndicator, DeviceEventEmitter,
+} from 'react-native';
 import { WebView } from 'react-native-webview';
 import { getStoredToken } from '../lib/api';
 import { useTheme } from '../lib/theme';
 import { useAuth } from '../context/AuthContext';
 import { resolveNavigation, WEB_NAV_EVENT } from '../lib/webNavigation';
 
-const WEB_BASE = process.env.EXPO_PUBLIC_WEB_BASE_URL || 'https://ercms-best.vercel.app';
+const WEB_BASE =
+  process.env.EXPO_PUBLIC_WEB_BASE_URL || 'https://ercms-best.vercel.app';
 
-// ── Injected CSS ──────────────────────────────────────────────────────────────
+// ── CSS to hide web shell ─────────────────────────────────────────────────────
 const HIDE_CHROME_CSS = `
-  .ercms-sidebar,
-  .ercms-topbar,
-  [class*="sidebar"],
-  nav.navbar,
-  #sidebar,
-  .sidebar {
-    display: none !important;
-    width: 0 !important;
+  .ercms-sidebar, .ercms-topbar, [class*="sidebar"], nav.navbar, #sidebar, .sidebar {
+    display: none !important; width: 0 !important;
   }
-  .ercms-main,
-  .ercms-content,
-  main,
-  #main-content {
-    margin-left: 0 !important;
-    padding-left: 12px !important;
-    padding-right: 12px !important;
-    padding-top: 8px !important;
-    max-width: 100% !important;
-    width: 100% !important;
+  .ercms-main, .ercms-content, main, #main-content {
+    margin-left: 0 !important; padding-left: 12px !important;
+    padding-right: 12px !important; padding-top: 8px !important;
+    max-width: 100% !important; width: 100% !important;
   }
   body { overflow-x: hidden !important; }
 `;
 
-// ── JS injected before page renders ──────────────────────────────────────────
 function makeInjectedJS(token) {
   return `
     (function() {
@@ -69,17 +56,16 @@ function makeInjectedJS(token) {
         if (${JSON.stringify(token)}) {
           localStorage.setItem('ercms_auth_token', ${JSON.stringify(token)});
         }
-        var style = document.createElement('style');
-        style.id = 'ercms-mobile-overrides';
-        style.textContent = ${JSON.stringify(HIDE_CHROME_CSS)};
-        document.head.appendChild(style);
+        var s = document.createElement('style');
+        s.id = 'ercms-mobile-overrides';
+        s.textContent = ${JSON.stringify(HIDE_CHROME_CSS)};
+        document.head.appendChild(s);
       } catch(e) {}
     })();
     true;
   `;
 }
 
-// ── JS snippets ───────────────────────────────────────────────────────────────
 const CLEAR_AUTH_JS = `
   (function() {
     try {
@@ -94,10 +80,10 @@ const REINJECT_CSS_JS = `
   (function() {
     try {
       if (!document.getElementById('ercms-mobile-overrides')) {
-        var style = document.createElement('style');
-        style.id = 'ercms-mobile-overrides';
-        style.textContent = ${JSON.stringify(HIDE_CHROME_CSS)};
-        document.head.appendChild(style);
+        var s = document.createElement('style');
+        s.id = 'ercms-mobile-overrides';
+        s.textContent = ${JSON.stringify(HIDE_CHROME_CSS)};
+        document.head.appendChild(s);
       }
     } catch(e) {}
   })();
@@ -105,7 +91,10 @@ const REINJECT_CSS_JS = `
 `;
 
 // ─────────────────────────────────────────────────────────────────────────────
-const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, screenName }, ref) {
+const WebScreen = forwardRef(function WebScreen(
+  { path = '/dashboard', style, screenName },
+  ref,
+) {
   const theme      = useTheme();
   const { user }   = useAuth();
   const role       = user?.role ?? 'member';
@@ -115,7 +104,7 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, sc
   const [injectedJS, setInjectedJS] = useState(null);
   const [loading, setLoading]       = useState(true);
 
-  // Load token once per path change
+  // Build injected JS once we have the token
   useEffect(() => {
     let alive = true;
     getStoredToken().then(token => {
@@ -124,7 +113,7 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, sc
     return () => { alive = false; };
   }, [path]);
 
-  // Expose clearAuth() and reload() to parent
+  // forwardRef API
   useImperativeHandle(ref, () => ({
     clearAuth: () => webViewRef.current?.injectJavaScript(CLEAR_AUTH_JS),
     reload:    () => webViewRef.current?.reload(),
@@ -142,7 +131,7 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, sc
     return () => h.remove();
   }, []);
 
-  // Logout — clear localStorage in this instance
+  // Logout — clear this WebView's localStorage
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener('ercms_webview_clear_auth', () => {
       webViewRef.current?.injectJavaScript(CLEAR_AUTH_JS);
@@ -150,40 +139,26 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, sc
     return () => sub.remove();
   }, []);
 
-  // Track back-stack (only back-navigation state, no cross-tab logic here)
+  /**
+   * Step 1 — detect cross-tab navigation via onNavigationStateChange.
+   *
+   * This fires AFTER the WebView has followed the URL, which means we know
+   * the navigation actually happened. We emit WEB_NAV_EVENT and _layout.jsx
+   * calls router.push() to switch the native tab and highlight it.
+   *
+   * The WebView is allowed to follow the URL freely at this step.
+   * Step 2 will add the reload-to-own-path cleanup.
+   */
   const handleNavigationStateChange = useCallback((navState) => {
     canGoBack.current = navState.canGoBack;
-  }, []);
 
-  /**
-   * onShouldStartLoadWithRequest — fires BEFORE the WebView follows a URL.
-   *
-   * Rules:
-   *   1. External URL (not WEB_BASE)   → block (return false); let system handle
-   *   2. Same-tab URL                  → allow (return true)
-   *   3. Cross-tab URL                 → block (return false) + emit WEB_NAV_EVENT
-   *      The WebView never navigates away from its own path, so returning
-   *      to this tab always shows the correct page.
-   */
-  const handleShouldStartLoad = useCallback((request) => {
-    const { url } = request;
+    if (!screenName || !navState.url) return;
 
-    // Rule 1 — external URL
-    if (!url.startsWith(WEB_BASE)) return false;
-
-    // Rules 2 & 3 — same-origin; check if it crosses a tab boundary
-    if (screenName) {
-      const target = resolveNavigation(url, role, screenName);
-      if (target) {
-        // Emit synchronously — the return value hasn't been read yet
-        // so the tab switch fires reliably before the WebView processes
-        // the false return.
-        DeviceEventEmitter.emit(WEB_NAV_EVENT, target);
-        return false; // ← WebView stays on its current page
-      }
+    const target = resolveNavigation(navState.url, role, screenName);
+    if (target) {
+      // Emit the event — _layout.jsx will call router.push() to switch tabs
+      DeviceEventEmitter.emit(WEB_NAV_EVENT, target);
     }
-
-    return true; // same-tab navigation — allow
   }, [role, screenName]);
 
   const url = `${WEB_BASE}${path}`;
@@ -217,7 +192,10 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, sc
         onLoadStart={() => setLoading(true)}
         onLoadEnd={()  => setLoading(false)}
         onError={()    => setLoading(false)}
-        onShouldStartLoadWithRequest={handleShouldStartLoad}
+        onShouldStartLoadWithRequest={request => {
+          // Only block truly external URLs (non-web-app)
+          return request.url.startsWith(WEB_BASE);
+        }}
         androidHardwareAccelerationDisabled={false}
         mixedContentMode="compatibility"
       />
