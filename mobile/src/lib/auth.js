@@ -42,6 +42,16 @@ export async function changePassword(payload) {
   return res.data;
 }
 
+/**
+ * Update the current user's profile fields.
+ * Accepted fields: first_name, last_name, phone
+ * Returns the updated profile object.
+ */
+export async function updateProfile(payload) {
+  const res = await api.patch('/auth/me/', payload);
+  return res.data;
+}
+
 // ── OTP forgot-password flow ──────────────────────────────────────────────
 export async function forgotPassword(username) {
   const res = await api.post('/auth/forgot-password/', { username });

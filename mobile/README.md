@@ -214,8 +214,16 @@ AppHeader component (bell, theme toggle, language toggle). Dynamic 5-tab layout.
 
 **End-to-end flow:** backend calls Expo Push API → Expo routes to FCM/APNs → device shows notification → user taps → app navigates to relevant screen.
 
-### Phase 7 — Profile Editing 🔜
-Wire the Account tab "Edit Profile" and "Change Password" buttons to real API calls: `PATCH /api/auth/me/` for name + phone, `POST /api/auth/change-password/` for password update. Add inline validation matching backend rules.
+### Phase 7 — Profile Editing ✅
+
+**Mobile-only.** Uses existing `PATCH /auth/me/` and `POST /auth/change-password/` endpoints.
+
+- `src/lib/auth.js` — added `updateProfile(payload)` wrapper (`PATCH /auth/me/`)
+- `app/(tabs)/account.jsx` — fully rewritten:
+  - **Edit Profile** row expands inline to a form: First Name, Last Name, Phone (editable) + Username, Email, Role (read-only). Calls `updateProfile()` then `refreshUser()` so the profile card initials update immediately. Success/error feedback shown inline.
+  - **Change Password** row expands inline to a form: Current Password, New Password, Confirm New Password — all with eye-toggle visibility. Live `StrengthBar` shows password strength as you type. Match indicator confirms both new password fields agree. Calls `changePassword({ old_password, new_password })`. Clears fields on success.
+  - Both forms collapse on Cancel or after successful save. Only one form is open at a time.
+  - Logout confirmation alert unchanged.
 
 ### Phase 8 — Charts in Finance & Reports 🔜
 Add `victory-native` bar/pie/line charts to the Reports sub-tab (admin + auditor). Charts: contributions per month (bar), equb status distribution (pie), payout trend over time (line). Data sourced from `/reports/financial-summary/` and `/reports/system-overview/`.
