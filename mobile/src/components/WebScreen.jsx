@@ -141,13 +141,8 @@ const WebScreen = forwardRef(function WebScreen(
 
   /**
    * Step 1 — detect cross-tab navigation via onNavigationStateChange.
-   *
-   * This fires AFTER the WebView has followed the URL, which means we know
-   * the navigation actually happened. We emit WEB_NAV_EVENT and _layout.jsx
-   * calls router.push() to switch the native tab and highlight it.
-   *
-   * The WebView is allowed to follow the URL freely at this step.
-   * Step 2 will add the reload-to-own-path cleanup.
+   * Step 2 — after switching the native tab, reload this WebView back
+   *           to its own assigned path so it is clean when the user returns.
    */
   const handleNavigationStateChange = useCallback((navState) => {
     canGoBack.current = navState.canGoBack;
@@ -156,10 +151,27 @@ const WebScreen = forwardRef(function WebScreen(
 
     const target = resolveNavigation(navState.url, role, screenName);
     if (target) {
-      // Emit the event — _layout.jsx will call router.push() to switch tabs
+      // Step 1: switch the native tab
       DeviceEventEmitter.emit(WEB_NAV_EVENT, target);
+
+      // Step 2: restore this WebView to its own path.
+      // We do this after a brief delay so the tab switch animation starts
+      // first — otherwise the user sees a flash of the original page
+      // reloading before the tab has visually switched.
+      setTimeout(() => {
+        if (webViewRef.current) {
+          webViewRef.current.injectJavaScript(`
+            (function() {
+              try {
+                window.location.replace(${JSON.stringify(WEB_BASE + path)});
+              } catch(e) {}
+            })();
+            true;
+          `);
+        }
+      }, 300);
     }
-  }, [role, screenName]);
+  }, [role, screenName, path]);
 
   const url = `${WEB_BASE}${path}`;
 
