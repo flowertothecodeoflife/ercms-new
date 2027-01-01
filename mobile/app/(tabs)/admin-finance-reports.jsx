@@ -16,6 +16,7 @@ import SubTabBar from '../../src/components/SubTabBar';
 import StatusBadge from '../../src/components/StatusBadge';
 import EmptyState from '../../src/components/EmptyState';
 import LoadingScreen from '../../src/components/LoadingScreen';
+import { ChartCard, BarChart, PieChart, LineChart, StatRow } from '../../src/components/Charts';
 
 const safe = async (fn) => { try { return await fn(); } catch { return null; } };
 const fmtETB = (n) => `ETB ${Number(n || 0).toLocaleString()}`;
@@ -376,20 +377,34 @@ const payoutsStyles = (t) => StyleSheet.create({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// REPORTS
+// REPORTS  (Phase 8: charts added)
 // ─────────────────────────────────────────────────────────────────────────────
+const ROLE_COLORS = {
+  admin: '#6c63ff', organizer: '#2fbf71',
+  treasurer: '#f4a81d', member: '#5b8dee', auditor: '#e5484d',
+};
+const STATUS_COLORS = {
+  active: '#2fbf71', draft: '#9aa0c3', suspended: '#f4a81d',
+  completed: '#5b8dee', cancelled: '#e5484d',
+};
+
 function Reports({ theme }) {
-  const [equbs, setEqubs]       = useState([]);
-  const [selected, setSelected] = useState('');
-  const [innerTab, setInnerTab] = useState('summary');
-  const [data, setData]         = useState({});
-  const [loading, setLoading]   = useState(false);
+  const [equbs, setEqubs]           = useState([]);
+  const [selected, setSelected]     = useState('');
+  const [innerTab, setInnerTab]     = useState('summary');
+  const [data, setData]             = useState({});
+  const [loading, setLoading]       = useState(false);
   const [equbsLoading, setEqubsLoading] = useState(true);
+  const [overview, setOverview]     = useState(null);
   const s = reportsStyles(theme);
 
   useEffect(() => {
-    safe(() => api.get('/equbs/').then(r => r.data)).then(d => {
-      setEqubs(Array.isArray(d) ? d : []);
+    Promise.all([
+      safe(() => api.get('/equbs/').then(r => r.data)),
+      safe(() => api.get('/reports/system-overview/').then(r => r.data)),
+    ]).then(([eq, ov]) => {
+      setEqubs(Array.isArray(eq) ? eq : []);
+      setOverview(ov);
       setEqubsLoading(false);
     });
   }, []);
@@ -398,10 +413,10 @@ function Reports({ theme }) {
     if (!selected) return;
     setLoading(true);
     const endpoints = {
-      summary: `/reports/financial-summary/?equb=${selected}`,
+      summary:       `/reports/financial-summary/?equb=${selected}`,
       contributions: `/contributions/?equb=${selected}`,
-      payouts: `/payouts/?equb=${selected}`,
-      memberships: `/memberships/?equb=${selected}`,
+      payouts:       `/payouts/?equb=${selected}`,
+      memberships:   `/memberships/?equb=${selected}`,
     };
     safe(() => api.get(endpoints[innerTab]).then(r => r.data)).then(d => {
       setData(prev => ({ ...prev, [innerTab]: d }));
@@ -410,6 +425,36 @@ function Reports({ theme }) {
   }, [selected, innerTab]);
 
   if (equbsLoading) return <LoadingScreen />;
+
+  // ── System overview charts ─────────────────────────────────────────────────
+  const equbStatusPie = overview?.equbs ? [
+    { label: 'Active',    value: overview.equbs.active    || 0, color: STATUS_COLORS.active },
+    { label: 'Draft',     value: overview.equbs.draft     || 0, color: STATUS_COLORS.draft },
+    { label: 'Suspended', value: overview.equbs.suspended || 0, color: STATUS_COLORS.suspended },
+    { label: 'Completed', value: overview.equbs.completed || 0, color: STATUS_COLORS.completed },
+    { label: 'Cancelled', value: overview.equbs.cancelled || 0, color: STATUS_COLORS.cancelled },
+  ].filter(d => d.value > 0) : [];
+
+  const usersByRoleBar = overview?.users?.by_role
+    ? Object.entries(overview.users.by_role).map(([role, count]) => ({
+        label: role.charAt(0).toUpperCase() + role.slice(1),
+        value: count,
+        color: ROLE_COLORS[role] || theme.primary,
+      }))
+    : [];
+
+  const contribStatusBar = overview?.contributions ? [
+    { label: 'Verified', value: overview.contributions.verified || 0, color: theme.success },
+    { label: 'Pending',  value: overview.contributions.pending  || 0, color: theme.warning },
+    { label: 'Failed',   value: overview.contributions.failed   || 0, color: theme.danger  },
+  ].filter(d => d.value > 0) : [];
+
+  // ── Per-equb summary chart ─────────────────────────────────────────────────
+  const summaryBar = data.summary ? [
+    { label: 'Collected', value: Number(data.summary.total_contributed || 0), color: theme.success },
+    { label: 'Paid Out',  value: Number(data.summary.total_paid_out    || 0), color: theme.primary },
+    { label: 'Balance',   value: Number(data.summary.balance           || 0), color: theme.warning },
+  ] : [];
 
   const INNER = [
     { key: 'summary',       label: 'Summary' },
@@ -420,9 +465,48 @@ function Reports({ theme }) {
 
   return (
     <View style={{ flex: 1 }}>
-      {/* Equb picker */}
+
+      {/* ── System overview charts (always visible) ──────────────── */}
+      {overview && (
+        <ScrollView
+          style={{ flexGrow: 0, maxHeight: 340 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ padding: 12 }}
+          nestedScrollEnabled
+        >
+          <Text style={s.overviewTitle}>System Overview</Text>
+          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            {[
+              { label: 'Users',   value: overview.users?.total          ?? '—', icon: '👥' },
+              { label: 'Equbs',   value: overview.equbs?.total          ?? '—', icon: '🏦' },
+              { label: 'Contribs',value: overview.contributions?.total  ?? '—', icon: '💵' },
+              { label: 'Payouts', value: overview.payouts?.total        ?? '—', icon: '📤' },
+            ].map(c => (
+              <View key={c.label} style={s.miniCard}>
+                <Text style={s.miniIcon}>{c.icon}</Text>
+                <Text style={s.miniVal}>{c.value}</Text>
+                <Text style={s.miniLbl}>{c.label}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {equbStatusPie.length > 0 && (
+              <ChartCard title="Equb Status" theme={theme} style={{ flex: 1 }}>
+                <PieChart data={equbStatusPie} size={100} theme={theme} />
+              </ChartCard>
+            )}
+            {usersByRoleBar.length > 0 && (
+              <ChartCard title="Users by Role" theme={theme} style={{ flex: 1 }}>
+                <BarChart data={usersByRoleBar} height={120} theme={theme} />
+              </ChartCard>
+            )}
+          </View>
+        </ScrollView>
+      )}
+
+      {/* ── Equb picker ──────────────────────────────────────────── */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}
-        contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 6, flexDirection: 'row' }}>
+        contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6, flexDirection: 'row' }}>
         {equbs.map(eq => (
           <Pressable key={eq.id} onPress={() => setSelected(String(eq.id))}
             style={[s.chip, String(selected) === String(eq.id) && s.chipActive]}>
@@ -437,33 +521,39 @@ function Reports({ theme }) {
         <EmptyState icon="📊" title="Select an Equb" subtitle="Choose an equb above to view its report." />
       ) : (
         <>
-          {/* Inner report tabs */}
           <SubTabBar tabs={INNER} active={innerTab} onChange={setInnerTab} />
           {loading ? <LoadingScreen /> : (
             <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
+
+              {/* Summary tab — metrics + bar chart */}
               {innerTab === 'summary' && data.summary && (
                 <>
-                  {[
-                    { label: 'Total Collected', value: fmtETB(data.summary.total_contributed), accent: theme.success },
-                    { label: 'Total Paid Out', value: fmtETB(data.summary.total_paid_out), accent: theme.primary },
-                    { label: 'Balance', value: fmtETB(data.summary.balance), accent: theme.warning },
-                    { label: 'Contributions', value: data.summary.contribution_count },
-                    { label: 'Pending Verify', value: data.summary.pending_verification, accent: theme.warning },
-                    { label: 'Completed Rounds', value: data.summary.completed_rounds },
-                  ].map(r => (
-                    <View key={r.label} style={s.metaRow}>
-                      <Text style={s.metaLabel}>{r.label}</Text>
-                      <Text style={[s.metaValue, { color: r.accent || theme.text }]}>{r.value ?? '—'}</Text>
-                    </View>
-                  ))}
+                  <StatRow label="Total Collected"  value={fmtETB(data.summary.total_contributed)} accent={theme.success} theme={theme} />
+                  <StatRow label="Total Paid Out"   value={fmtETB(data.summary.total_paid_out)}    accent={theme.primary} theme={theme} />
+                  <StatRow label="Balance"          value={fmtETB(data.summary.balance)}           accent={theme.warning} theme={theme} />
+                  <StatRow label="Contributions"    value={data.summary.contribution_count ?? '—'} theme={theme} />
+                  <StatRow label="Pending Verify"   value={data.summary.pending_verification ?? '—'} accent={theme.warning} theme={theme} />
+                  <StatRow label="Completed Rounds" value={data.summary.completed_rounds ?? '—'}   theme={theme} />
+
+                  {summaryBar.some(b => b.value > 0) && (
+                    <ChartCard title="Financial Summary (ETB)" theme={theme} style={{ marginTop: 16 }}>
+                      <BarChart data={summaryBar} height={150} theme={theme} />
+                    </ChartCard>
+                  )}
+
+                  {contribStatusBar.length > 0 && (
+                    <ChartCard title="Contribution Status" theme={theme}>
+                      <BarChart data={contribStatusBar} height={130} theme={theme} />
+                    </ChartCard>
+                  )}
                 </>
               )}
+
+              {/* Contributions / Payouts / Members tabs — list */}
               {(innerTab === 'contributions' || innerTab === 'payouts' || innerTab === 'memberships') && (
-                <>
-                  {(!data[innerTab] || data[innerTab].length === 0) ? (
-                    <EmptyState icon="📋" title={`No ${innerTab}`} />
-                  ) : (
-                    data[innerTab].map(item => (
+                (!data[innerTab] || data[innerTab].length === 0)
+                  ? <EmptyState icon="📋" title={`No ${innerTab}`} />
+                  : data[innerTab].map(item => (
                       <View key={item.id} style={s.listRow}>
                         <View style={{ flex: 1 }}>
                           <Text style={s.rowName} numberOfLines={1}>
@@ -479,8 +569,6 @@ function Reports({ theme }) {
                         </View>
                       </View>
                     ))
-                  )}
-                </>
               )}
             </ScrollView>
           )}
@@ -491,16 +579,18 @@ function Reports({ theme }) {
 }
 
 const reportsStyles = (t) => StyleSheet.create({
-  chip:     { backgroundColor: t.cardAlt, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderColor: t.border },
-  chipActive: { backgroundColor: t.primary, borderColor: t.primary },
-  chipText:   { color: t.textMuted, fontSize: 12, fontWeight: '700' },
-  metaRow:  { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: t.border },
-  metaLabel:{ color: t.textMuted, fontSize: 13 },
-  metaValue:{ color: t.text, fontWeight: '800', fontSize: 14 },
-  listRow:  { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.border },
-  rowName:  { color: t.text, fontWeight: '700', fontSize: 13 },
-  rowMeta:  { color: t.textMuted, fontSize: 11, marginTop: 2 },
-  rowAmount:{ color: t.primary, fontWeight: '800', fontSize: 14 },
+  overviewTitle: { color: t.text, fontWeight: '800', fontSize: 14, marginBottom: 8 },
+  miniCard:  { flex: 1, minWidth: '22%', backgroundColor: t.card, borderRadius: 10, padding: 10, alignItems: 'center', borderWidth: 1, borderColor: t.border },
+  miniIcon:  { fontSize: 16 },
+  miniVal:   { color: t.text, fontWeight: '900', fontSize: 16, marginTop: 2 },
+  miniLbl:   { color: t.textMuted, fontSize: 9, marginTop: 1 },
+  chip:      { backgroundColor: t.cardAlt, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 1, borderColor: t.border },
+  chipActive:{ backgroundColor: t.primary, borderColor: t.primary },
+  chipText:  { color: t.textMuted, fontSize: 12, fontWeight: '700' },
+  listRow:   { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.border },
+  rowName:   { color: t.text, fontWeight: '700', fontSize: 13 },
+  rowMeta:   { color: t.textMuted, fontSize: 11, marginTop: 2 },
+  rowAmount: { color: t.primary, fontWeight: '800', fontSize: 14 },
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

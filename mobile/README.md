@@ -140,6 +140,7 @@ mobile/
     │   ├── AppHeader.jsx              Top bar: ERCMS brand (marquee title), bell, theme, lang
     │   ├── SubTabBar.jsx              Horizontal scrollable sub-tab strip (used in section screens)
     │   ├── PaymentStatus.jsx          Animated 4-step payment stepper modal (Phase 5)
+    │   ├── Charts.jsx                 BarChart, PieChart, LineChart via react-native-svg (Phase 8)
     │   ├── StatusBadge.jsx
     │   ├── EmptyState.jsx
     │   ├── LoadingScreen.jsx
@@ -225,8 +226,26 @@ AppHeader component (bell, theme toggle, language toggle). Dynamic 5-tab layout.
   - Both forms collapse on Cancel or after successful save. Only one form is open at a time.
   - Logout confirmation alert unchanged.
 
-### Phase 8 — Charts in Finance & Reports 🔜
-Add `victory-native` bar/pie/line charts to the Reports sub-tab (admin + auditor). Charts: contributions per month (bar), equb status distribution (pie), payout trend over time (line). Data sourced from `/reports/financial-summary/` and `/reports/system-overview/`.
+### Phase 8 — Charts in Finance & Reports ✅
+
+**Mobile-only.** Uses `react-native-svg` (no Skia / Reanimated / New Architecture required — works in Expo Go).
+
+- `src/components/Charts.jsx` — three reusable chart components:
+  - **`BarChart`** — vertical bars with value labels, coloured per-bar, baseline, `fmtK` axis labels (1K / 1M)
+  - **`PieChart`** — donut chart with SVG arc math, legend with % labels, total in centre
+  - **`LineChart`** — polyline with area fill, dots, value labels, baseline
+  - **`ChartCard`** — titled wrapper card
+  - **`StatRow`** — labelled metric row used alongside charts
+
+- `app/(tabs)/reports.jsx` (auditor tab) — charts added to System Overview:
+  - PieChart: equb status distribution (active / draft / suspended / completed / cancelled)
+  - BarChart: users by role
+  - BarChart: contribution status (verified / pending / failed)
+  - Each expandable equb card now shows a BarChart: Collected vs Paid Out vs Balance
+
+- `app/(tabs)/admin-finance-reports.jsx` — Reports sub-tab updated:
+  - System overview mini-stat cards + PieChart (equb status) + BarChart (users by role) always visible above the equb picker
+  - Per-equb Summary tab: metric rows + BarChart (financial) + BarChart (contribution status)
 
 ### Phase 9 — Offline Support & Caching 🔜
 Install `@tanstack/react-query` with `AsyncStorage` persister. Serve stale data while re-fetching. Queue failed mutations (contribution submit, attendance mark) in a local queue; replay on reconnect using `@react-native-community/netinfo`. Show "Offline" banner in `AppHeader` when disconnected.
