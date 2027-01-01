@@ -175,11 +175,10 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, sc
     if (screenName) {
       const target = resolveNavigation(url, role, screenName);
       if (target) {
-        // Cross-tab link — block navigation here and switch natively
-        // Use setTimeout so the return value reaches the WebView first
-        setTimeout(() => {
-          DeviceEventEmitter.emit(WEB_NAV_EVENT, target);
-        }, 0);
+        // Emit synchronously — the return value hasn't been read yet
+        // so the tab switch fires reliably before the WebView processes
+        // the false return.
+        DeviceEventEmitter.emit(WEB_NAV_EVENT, target);
         return false; // ← WebView stays on its current page
       }
     }

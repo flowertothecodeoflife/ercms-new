@@ -1,20 +1,14 @@
-/**
- * Rotations & Withdrawals tab — organizer role.
- * Sub-tabs: Rotations · Withdrawals
- *
- * Reads ?initialPath= so cross-tab navigation opens the correct sub-tab.
- */
-import React, { useState } from 'react';
-import { View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import React, { useState, useEffect } from 'react';
+import { View, DeviceEventEmitter } from 'react-native';
 import { useTheme } from '../../src/lib/theme';
 import AppHeader from '../../src/components/AppHeader';
 import SubTabBar from '../../src/components/SubTabBar';
 import WebScreen from '../../src/components/WebScreen';
+import { WEB_SUBTAB_EVENT } from './_layout';
 
 const TABS = [
-  { key: 'rotations',   label: 'Rotations',   path: '/rotations'   },
-  { key: 'withdrawals', label: 'Withdrawals',  path: '/withdrawals' },
+  { key: 'rotations',   label: 'Rotations',  path: '/rotations'   },
+  { key: 'withdrawals', label: 'Withdrawals', path: '/withdrawals' },
 ];
 
 function pathToKey(path) {
@@ -23,8 +17,16 @@ function pathToKey(path) {
 
 export default function OrganizerRW() {
   const theme = useTheme();
-  const { initialPath } = useLocalSearchParams();
-  const [active, setActive] = useState(() => initialPath ? pathToKey(initialPath) : 'rotations');
+  const [active, setActive] = useState('rotations');
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(WEB_SUBTAB_EVENT, ({ screen, subTabPath }) => {
+      if (screen === 'organizer-rw') {
+        setActive(pathToKey(subTabPath));
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const currentPath = TABS.find(t => t.key === active)?.path ?? '/rotations';
 

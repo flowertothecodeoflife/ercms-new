@@ -1,16 +1,10 @@
-/**
- * Finance & Reports tab — admin only.
- * Sub-tabs: Contributions · Payouts · Reports · Audit Log
- *
- * Reads ?initialPath= so cross-tab navigation opens the correct sub-tab.
- */
-import React, { useState } from 'react';
-import { View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import React, { useState, useEffect } from 'react';
+import { View, DeviceEventEmitter } from 'react-native';
 import { useTheme } from '../../src/lib/theme';
 import AppHeader from '../../src/components/AppHeader';
 import SubTabBar from '../../src/components/SubTabBar';
 import WebScreen from '../../src/components/WebScreen';
+import { WEB_SUBTAB_EVENT } from './_layout';
 
 const TABS = [
   { key: 'contributions', label: 'Contributions', path: '/contributions' },
@@ -25,8 +19,16 @@ function pathToKey(path) {
 
 export default function AdminFinanceReports() {
   const theme = useTheme();
-  const { initialPath } = useLocalSearchParams();
-  const [active, setActive] = useState(() => initialPath ? pathToKey(initialPath) : 'contributions');
+  const [active, setActive] = useState('contributions');
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(WEB_SUBTAB_EVENT, ({ screen, subTabPath }) => {
+      if (screen === 'admin-finance-reports') {
+        setActive(pathToKey(subTabPath));
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const currentPath = TABS.find(t => t.key === active)?.path ?? '/contributions';
 
