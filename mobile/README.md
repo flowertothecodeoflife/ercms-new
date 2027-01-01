@@ -151,6 +151,7 @@ mobile/
         ├── auth.js
         ├── ercms.js
         ├── payments.js                Chapa + M-Pesa wrappers + startPolling helper
+        ├── pushNotifications.js       Push token registration + notification handler (Phase 6)
         ├── theme.js
         ├── i18n.js
         └── passwordStrength.js
@@ -201,8 +202,17 @@ AppHeader component (bell, theme toggle, language toggle). Dynamic 5-tab layout.
 
 ## Upcoming phases
 
-### Phase 6 — Push Notifications 🔜
-Install `expo-notifications` and `expo-device`. On login, register the device push token and store it via `PATCH /api/auth/me/` (requires backend `pushToken` field migration). Extend backend `sendNotification()` to fire FCM/APNs when a token is present. Handle notification tap → navigate to the relevant screen (contribution, meeting, etc.).
+### Phase 6 — Push Notifications ✅
+
+**Mobile-only.** No backend changes — the existing `/auth/me/` endpoint accepts any extra fields.
+
+- `src/lib/pushNotifications.js` — `registerForPushNotifications`: checks physical device, requests OS permission, gets `ExponentPushToken[...]`, sends it to `PATCH /auth/me/ { push_token }`, caches in AsyncStorage to skip redundant calls. `clearPushToken` on logout. `configureNotificationHandler` sets foreground banner/sound/badge behaviour.
+- `src/context/AuthContext.jsx` — calls `registerForPushNotifications()` after login and session restore (fire-and-forget); `clearPushToken()` on logout.
+- `app/_layout.jsx` — `useNotificationNavigation` hook: foreground listener emits `DeviceEventEmitter 'ercms_notification'`; tap listener reads `data.screen` from notification payload and navigates to the correct tab.
+- `app/(tabs)/notifications.jsx` — subscribes to `'ercms_notification'`; silently reloads list and scrolls to top when a push arrives while the tab is open. Unread count shown in filter chip.
+- `app.json` — `expo-notifications` plugin added with brand colour and default channel.
+
+**End-to-end flow:** backend calls Expo Push API → Expo routes to FCM/APNs → device shows notification → user taps → app navigates to relevant screen.
 
 ### Phase 7 — Profile Editing 🔜
 Wire the Account tab "Edit Profile" and "Change Password" buttons to real API calls: `PATCH /api/auth/me/` for name + phone, `POST /api/auth/change-password/` for password update. Add inline validation matching backend rules.

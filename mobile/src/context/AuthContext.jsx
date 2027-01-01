@@ -1,12 +1,19 @@
 /**
  * AuthContext — session state for the mobile app.
- * Mirrors frontend AuthContext: login stores token via lib/auth,
- * boot restores via /auth/me/, logout clears token.
+ *
+ * Phase 6 addition:
+ *   - registerForPushNotifications() called after every successful
+ *     login and session restore
+ *   - clearPushToken() called on logout so the next login re-registers
  */
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { DeviceEventEmitter } from 'react-native';
 import * as authApi from '../lib/auth';
 import { AUTH_EVENT } from '../lib/api';
+import {
+  registerForPushNotifications,
+  clearPushToken,
+} from '../lib/pushNotifications';
 
 const AuthContext = createContext(null);
 
@@ -14,12 +21,22 @@ export function AuthProvider({ children }) {
   const [user, setUser]       = useState(null);
   const [booting, setBooting] = useState(true);
 
+  // Boot: restore session from stored token
   useEffect(() => {
     let alive = true;
     authApi.restoreSession()
-      .then((profile) => { if (alive) setUser(profile); })
+      .then(async (profile) => {
+        if (!alive) return;
+        setUser(profile);
+        // Register push token in the background — don't block boot
+        if (profile) {
+          registerForPushNotifications().catch(() => {});
+        }
+      })
       .catch(() => {})
       .finally(() => { if (alive) setBooting(false); });
+
+    // 401 auto-logout event from api.js interceptor
     const sub = DeviceEventEmitter.addListener(AUTH_EVENT, () => setUser(null));
     return () => { alive = false; sub.remove(); };
   }, []);
@@ -27,10 +44,14 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (username, password) => {
     const profile = await authApi.login(username, password);
     setUser(profile);
+    // Register push token after successful login (fire-and-forget)
+    registerForPushNotifications().catch(() => {});
     return profile;
   }, []);
 
   const logout = useCallback(async () => {
+    // Clear cached push token so next login always re-registers
+    await clearPushToken();
     await authApi.logout();
     setUser(null);
   }, []);
