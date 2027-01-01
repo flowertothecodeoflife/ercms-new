@@ -256,36 +256,43 @@ Native Account tab: Edit Profile (PATCH /auth/me/), Change Password (POST /auth/
 ### Phase 8 — Charts in Reports ✅
 react-native-svg charts (BarChart, PieChart, LineChart) in Reports screens. No Skia/Reanimated required.
 
-### Phase 9 — WebView content screens 🔜 ← NEXT
+### Phase 9 — WebView content screens ✅
 
-**Goal:** Replace all React Native content screens with WebView screens that load the live web app, giving full web parity automatically.
+**Mobile-only.** The native React Native screen content is replaced with WebView screens loading the live web app at `https://ercms-best.vercel.app`. Every screen now has **identical functionality to the web** automatically.
 
-**What gets built:**
-1. Install `react-native-webview`
-2. Build `src/components/WebScreen.jsx`:
-   - Injects auth token into `localStorage` before page loads
-   - Injects CSS to hide web navbar + sidebar
-   - Shows native loading spinner
-   - Handles Android hardware back button
-   - Handles Chapa deep-link interception
-3. Rewrite every tab screen to use `WebScreen` with its URL:
-   - `index.jsx` (Dashboard) → `WebScreen` at `/dashboard`
-   - `admin-administration.jsx` → SubTabBar + `WebScreen` switching between `/admin/users`, `/admin/settings`, `/admin/site`
-   - `admin-equb-mgmt.jsx` → SubTabBar + `WebScreen` for `/equbs`, `/memberships`, `/meetings`, `/rotations`, `/withdrawals`
-   - `admin-finance-reports.jsx` → SubTabBar + `WebScreen` for `/contributions`, `/payouts`, `/reports`, `/audit-log`
-   - `organizer-equb-mgmt.jsx` → SubTabBar + `WebScreen` for `/equbs`, `/memberships`, `/meetings`
-   - `organizer-rw.jsx` → SubTabBar + `WebScreen` for `/rotations`, `/withdrawals`
-   - `contributions.jsx` → `WebScreen` at `/contributions`
-   - `payouts.jsx` → `WebScreen` at `/payouts`
-   - `member-my-equb.jsx` → SubTabBar + `WebScreen` for `/my-equbs`, `/my-contributions`, `/my-payouts`
-   - `member-rotation.jsx` → SubTabBar + `WebScreen` for `/my-rotation`, `/withdrawal-request`
-   - `reports.jsx` → `WebScreen` at `/reports`
-   - `audit-log.jsx` → `WebScreen` at `/audit-log`
-   - `notifications.jsx` → `WebScreen` at `/notifications`
-4. Update `account.jsx` logout to also clear `localStorage` in any open WebView
-5. Update README
+**What was built:**
 
-**Result:** The mobile app becomes a native shell around the full web app. Any future change to the web UI is immediately reflected in the mobile app with zero additional work.
+- `react-native-webview` installed (SDK 58 compatible)
+- `src/components/WebScreen.jsx` — the core bridge component:
+  - Reads the auth token from `expo-secure-store`
+  - Injects it into `localStorage` as `ercms_auth_token` **before** the page renders (`injectedJavaScriptBeforeContentLoaded`) so the web app's React context finds it on mount
+  - Injects CSS to hide `.ercms-sidebar` and `.ercms-topbar` — replaced by native `AppHeader` and tab bar
+  - Shows a native `ActivityIndicator` loading spinner while the page loads
+  - Handles Android hardware back button (goes back inside WebView or passes to expo-router)
+  - Listens for `DeviceEventEmitter 'ercms_webview_clear_auth'` — clears `localStorage` on logout
+  - `forwardRef` exposes `clearAuth()` and `reload()` for parent screens
+  - Blocks external URLs (Chapa checkout etc.) from opening inside the WebView
+
+- All section screens rewritten to use `WebScreen`:
+
+| Screen file | Tab | Sub-tabs → WebView URLs |
+|---|---|---|
+| `index.jsx` | Dashboard | `/dashboard` |
+| `admin-administration.jsx` | Administration | `/admin/users` · `/admin/settings` · `/admin/site` |
+| `admin-equb-mgmt.jsx` | Equb Management | `/equbs` · `/memberships` · `/meetings` · `/rotations` · `/withdrawals` |
+| `admin-finance-reports.jsx` | Finance & Reports | `/contributions` · `/payouts` · `/reports` · `/audit-log` |
+| `organizer-equb-mgmt.jsx` | Equb Management | `/equbs` · `/memberships` · `/meetings` |
+| `organizer-rw.jsx` | Rotations & Withdrawals | `/rotations` · `/withdrawals` |
+| `contributions.jsx` | Contributions | `/contributions` |
+| `payouts.jsx` | Payouts | `/payouts` |
+| `member-my-equb.jsx` | My Equb | `/my-equbs` · `/my-contributions` · `/my-payouts` |
+| `member-rotation.jsx` | Rotation & Request | `/my-rotation` · `/withdrawal-request` |
+| `reports.jsx` | Reports | `/reports` |
+| `audit-log.jsx` | Audit Log | `/audit-log` |
+| `notifications.jsx` | Notifications | `/notifications` (+ push reload on `ercms_notification` event) |
+
+- `account.jsx` — logout emits `ercms_webview_clear_auth` before ending session
+- `.env.example` — `EXPO_PUBLIC_WEB_BASE_URL=https://ercms-best.vercel.app` added
 
 ### Phase 10 — EAS Build & Distribution 🔜
 `eas.json` preview (APK) and production (AAB) profiles, app icon, splash screen, version numbers. `eas build --platform android --profile preview`.

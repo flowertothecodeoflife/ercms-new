@@ -7,15 +7,15 @@
  *   Account        — Edit Profile (inline form), Change Password (inline form)
  *   Session        — Sign Out
  *
- * Phase 7: Edit Profile and Change Password are now fully wired.
- *   Edit Profile  → PATCH /auth/me/ { first_name, last_name, phone }
- *   Change Password → POST /auth/change-password/ { old_password, new_password }
- *                    with live password-strength meter and match validation
+ * Phase 7: Edit Profile and Change Password are fully wired.
+ * Phase 9: On logout, injects JS into all open WebViews to clear
+ *          localStorage (ercms_auth_token + ercms_user) via a global
+ *          DeviceEventEmitter event that WebScreen listens for.
  */
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, Pressable, ScrollView, Alert,
-  StyleSheet, ActivityIndicator, TextInput,
+  StyleSheet, ActivityIndicator, TextInput, DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -377,6 +377,8 @@ export default function AccountTab() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign Out', style: 'destructive', onPress: async () => {
         setLoggingOut(true);
+        // Signal all open WebViews to clear their localStorage before session ends
+        DeviceEventEmitter.emit('ercms_webview_clear_auth');
         await logout();
         router.replace('/(auth)/login');
       }},
