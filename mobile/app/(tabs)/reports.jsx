@@ -1,7 +1,3 @@
-/**
- * Reports tab — auditor role.
- * Loads /reports from the live web app.
- */
 import React from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../src/lib/theme';
@@ -13,7 +9,7 @@ export default function ReportsTab() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title="Reports" />
-      <WebScreen path="/reports" />
+      <WebScreen path="/reports" screenName="reports" />
     </View>
   );
 }

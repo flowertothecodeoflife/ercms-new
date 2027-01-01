@@ -1,7 +1,3 @@
-/**
- * Audit Log tab — auditor role.
- * Loads /audit-log from the live web app.
- */
 import React from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../src/lib/theme';
@@ -13,7 +9,7 @@ export default function AuditLogTab() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title="Audit Log" />
-      <WebScreen path="/audit-log" />
+      <WebScreen path="/audit-log" screenName="audit-log" />
     </View>
   );
 }

@@ -26,6 +26,8 @@ import { View, StyleSheet, BackHandler, ActivityIndicator, DeviceEventEmitter } 
 import { WebView } from 'react-native-webview';
 import { getStoredToken } from '../lib/api';
 import { useTheme } from '../lib/theme';
+import { resolveNavigation, WEB_NAV_EVENT } from '../lib/webNavigation';
+import { useAuth } from '../context/AuthContext';
 
 const WEB_BASE = process.env.EXPO_PUBLIC_WEB_BASE_URL || 'https://ercms-best.vercel.app';
 
@@ -109,8 +111,10 @@ const REINJECT_CSS_JS = `
   true;
 `;
 
-const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style }, ref) {
+const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style, screenName }, ref) {
   const theme        = useTheme();
+  const { user }     = useAuth();
+  const role         = user?.role ?? 'member';
   const webViewRef   = useRef(null);
   const canGoBack    = useRef(false);
 
@@ -157,6 +161,18 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style }, 
     return () => sub.remove();
   }, []);
 
+  // Cross-tab navigation: when the WebView navigates to a URL that belongs
+  // to a different native tab, emit WEB_NAV_EVENT so _layout.jsx can switch.
+  const handleNavigationStateChange = useCallback((navState) => {
+    canGoBack.current = navState.canGoBack;
+
+    if (!screenName) return; // no screen context — can't resolve
+    const target = resolveNavigation(navState.url, role, screenName);
+    if (target) {
+      DeviceEventEmitter.emit(WEB_NAV_EVENT, target);
+    }
+  }, [role, screenName]);
+
   const url = `${WEB_BASE}${path}`;
 
   if (!injectedJS) {
@@ -191,9 +207,7 @@ const WebScreen = forwardRef(function WebScreen({ path = '/dashboard', style }, 
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
         // Track back-navigation state
-        onNavigationStateChange={navState => {
-          canGoBack.current = navState.canGoBack;
-        }}
+        onNavigationStateChange={handleNavigationStateChange}
         // Loading events
         onLoadStart={() => setLoading(true)}
         onLoadEnd={()  => setLoading(false)}

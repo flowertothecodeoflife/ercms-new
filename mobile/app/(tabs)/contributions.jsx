@@ -1,7 +1,3 @@
-/**
- * Contributions tab — treasurer role.
- * Loads /contributions from the live web app.
- */
 import React from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../src/lib/theme';
@@ -13,7 +9,7 @@ export default function ContributionsTab() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title="Contributions" />
-      <WebScreen path="/contributions" />
+      <WebScreen path="/contributions" screenName="contributions" />
     </View>
   );
 }
