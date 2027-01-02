@@ -28,10 +28,12 @@ import {
   View, StyleSheet, BackHandler, ActivityIndicator, DeviceEventEmitter,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { useTranslation } from 'react-i18next';
 import { getStoredToken } from '../lib/api';
 import { useTheme } from '../lib/theme';
 import { useAuth } from '../context/AuthContext';
 import { resolveNavigation, WEB_NAV_EVENT } from '../lib/webNavigation';
+import { BRIDGE_THEME_EVENT, BRIDGE_LANG_EVENT, makeThemeJS, makeLangJS } from '../lib/webBridge';
 
 const WEB_BASE =
   process.env.EXPO_PUBLIC_WEB_BASE_URL || 'https://ercms-best.vercel.app';
@@ -49,12 +51,22 @@ const HIDE_CHROME_CSS = `
   body { overflow-x: hidden !important; }
 `;
 
-function makeInjectedJS(token) {
+function makeInjectedJS(token, theme, lang) {
   return `
     (function() {
       try {
         if (${JSON.stringify(token)}) {
           localStorage.setItem('ercms_auth_token', ${JSON.stringify(token)});
+        }
+        // Apply current native theme so web page starts in the right mode
+        if (${JSON.stringify(theme)}) {
+          localStorage.setItem('ercms-theme', ${JSON.stringify(theme)});
+          document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)});
+        }
+        // Apply current native language
+        if (${JSON.stringify(lang)}) {
+          localStorage.setItem('ercms-lang', ${JSON.stringify(lang)});
+          document.documentElement.setAttribute('lang', ${JSON.stringify(lang)});
         }
         var s = document.createElement('style');
         s.id = 'ercms-mobile-overrides';
@@ -97,6 +109,7 @@ const WebScreen = forwardRef(function WebScreen(
 ) {
   const theme      = useTheme();
   const { user }   = useAuth();
+  const { i18n }   = useTranslation();
   const role       = user?.role ?? 'member';
   const webViewRef = useRef(null);
   const canGoBack  = useRef(false);
@@ -104,15 +117,18 @@ const WebScreen = forwardRef(function WebScreen(
   const [injectedJS, setInjectedJS] = useState(null);
   const [loading, setLoading]       = useState(true);
 
-  // Build injected JS once we have the token
+  // Build injected JS once we have the token — include current theme + lang
   useEffect(() => {
     let alive = true;
     getStoredToken().then(token => {
-      if (alive) setInjectedJS(makeInjectedJS(token || ''));
+      if (alive) setInjectedJS(makeInjectedJS(token || '', theme.mode, i18n.language));
     });
     return () => { alive = false; };
-  }, [path]);
-
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Note: we deliberately exclude theme.mode and i18n.language from deps
+  // because we don't want to rebuild injectedJS on every toggle — live
+  // changes are handled by the BRIDGE_THEME_EVENT / BRIDGE_LANG_EVENT
+  // listeners below which inject JS into the already-loaded page.
   // forwardRef API
   useImperativeHandle(ref, () => ({
     clearAuth: () => webViewRef.current?.injectJavaScript(CLEAR_AUTH_JS),
@@ -135,6 +151,22 @@ const WebScreen = forwardRef(function WebScreen(
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener('ercms_webview_clear_auth', () => {
       webViewRef.current?.injectJavaScript(CLEAR_AUTH_JS);
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Theme change — apply live in this WebView without a reload
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(BRIDGE_THEME_EVENT, (newTheme) => {
+      webViewRef.current?.injectJavaScript(makeThemeJS(newTheme));
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Language change — apply live in this WebView without a reload
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(BRIDGE_LANG_EVENT, (newLang) => {
+      webViewRef.current?.injectJavaScript(makeLangJS(newLang));
     });
     return () => sub.remove();
   }, []);

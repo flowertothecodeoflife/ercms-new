@@ -19,7 +19,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Animated, Easing,
+  View, Text, Pressable, StyleSheet, Animated, Easing, DeviceEventEmitter,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +29,7 @@ import { useTheme } from '../lib/theme';
 import { useAuth } from '../context/AuthContext';
 import { getUnreadCount } from '../lib/ercms';
 import { setAppLanguage } from '../lib/i18n';
+import { BRIDGE_THEME_EVENT, BRIDGE_LANG_EVENT } from '../lib/webBridge';
 
 const SPEED = 45;    // px / second
 const GAP   = 56;    // px between end of text and start of ghost copy
@@ -127,8 +128,19 @@ export default function AppHeader({ title }) {
     return () => clearInterval(id);
   }, [user]);
 
-  const toggleTheme = () => theme.setMode(theme.mode === 'dark' ? 'light' : 'dark');
-  const toggleLang  = () => setAppLanguage(i18n.language === 'am' ? 'en' : 'am');
+  const toggleTheme = () => {
+    const next = theme.mode === 'dark' ? 'light' : 'dark';
+    theme.setMode(next);
+    // Sync to all open WebViews
+    DeviceEventEmitter.emit(BRIDGE_THEME_EVENT, next);
+  };
+
+  const toggleLang = () => {
+    const next = i18n.language === 'am' ? 'en' : 'am';
+    setAppLanguage(next);
+    // Sync to all open WebViews
+    DeviceEventEmitter.emit(BRIDGE_LANG_EVENT, next);
+  };
   const goNotifs    = () => router.push('/(tabs)/notifications');
 
   const displayText = title ? `ERCMS  (${title})` : 'ERCMS';
